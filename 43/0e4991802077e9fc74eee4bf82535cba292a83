@@ -1,0 +1,32 @@
+.gitignore
+  h_80048dc44a048d 1
+AllRoad-产品与技术方案.md
+  h_80048dc44a048d 1-501
+contracts/events.schema.json
+  h_80048dc44a048d 1-168
+contracts/openapi.yaml
+  h_80048dc44a048d 1-961
+contracts/schema.sql
+  h_80048dc44a048d 1-364
+docs/DESIGN-数据模型与接口契约.md
+  h_80048dc44a048d 1-280
+docs/ENV-SETUP.md
+  h_80048dc44a048d 1-97
+docs/environments/01-中枢服务器-Linux.md
+  h_80048dc44a048d 1-397
+docs/environments/02-本地开发机-macOS.md
+  h_80048dc44a048d 1-189
+docs/environments/03-Apple端开发-macOS.md
+  h_80048dc44a048d 1-115
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "430e4991802077e9fc74eee4bf82535cba292a83",
+  "prompts": {},
+  "humans": {
+    "h_80048dc44a048d": {
+      "author": "RunCoderHang <hang6210@qq.com>"
+    }
+  }
+}

@@ -1,0 +1,961 @@
+openapi: 3.1.0
+info:
+  title: AllRoad API
+  version: 0.4.0
+  description: |
+    AllRoad 中枢 REST 接口契约（设计骨架 v0.4）。
+    - 鉴权：JWT（Authorization: Bearer <access_token>）。
+    - 实时消息与流式输出：通过 WebSocket `/v1/stream` 推送，事件结构见 contracts/events.schema.json。
+    - 本文件为「接口设计契约」，由契约生成 TS / Swift SDK，不包含业务实现。
+servers:
+  - url: https://api.allroad.local
+    description: 生产环境
+  - url: http://localhost:8000
+    description: 本地开发
+security:
+  - bearerAuth: []
+tags:
+  - name: Auth
+  - name: Me
+  - name: Devices
+  - name: Conversations
+  - name: Messages
+  - name: Providers
+  - name: Models
+  - name: ModelBindings
+  - name: Knowledge
+  - name: Admin-Users
+  - name: Admin-Invitations
+  - name: Admin-KnowledgeConnectors
+  - name: Admin-Audit
+
+paths:
+  # ---------------- Auth ----------------
+  /v1/auth/login:
+    post:
+      tags: [Auth]
+      summary: 邮箱 + 密码登录
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/LoginRequest' }
+      responses:
+        '200':
+          description: 登录成功
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/TokenPair' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+
+  /v1/auth/refresh:
+    post:
+      tags: [Auth]
+      summary: 刷新令牌（refresh 轮换）
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/RefreshRequest' }
+      responses:
+        '200':
+          description: 新的令牌对
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/TokenPair' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+
+  # ---------------- Me ----------------
+  /v1/me:
+    get:
+      tags: [Me]
+      summary: 当前用户信息与角色
+      responses:
+        '200':
+          description: 当前用户
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/User' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+
+  # ---------------- Devices ----------------
+  /v1/devices:
+    get:
+      tags: [Devices]
+      summary: 我的设备列表
+      responses:
+        '200':
+          description: 设备列表
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: '#/components/schemas/Device' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+
+  /v1/devices/{id}:
+    delete:
+      tags: [Devices]
+      summary: 远程登出指定设备
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+      responses:
+        '204': { description: 已登出 }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  # ---------------- Conversations ----------------
+  /v1/conversations:
+    get:
+      tags: [Conversations]
+      summary: 我的会话列表（游标分页）
+      parameters:
+        - $ref: '#/components/parameters/Cursor'
+        - $ref: '#/components/parameters/Limit'
+      responses:
+        '200':
+          description: 会话列表
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ConversationList' }
+    post:
+      tags: [Conversations]
+      summary: 新建会话
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/CreateConversationRequest' }
+      responses:
+        '201':
+          description: 已创建
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Conversation' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+
+  /v1/conversations/{id}:
+    get:
+      tags: [Conversations]
+      summary: 会话详情
+      parameters:
+        - $ref: '#/components/parameters/PathId'
+      responses:
+        '200':
+          description: 会话
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Conversation' }
+        '404': { $ref: '#/components/responses/NotFound' }
+    patch:
+      tags: [Conversations]
+      summary: 更新会话（标题 / 会话级模型覆盖）
+      parameters:
+        - $ref: '#/components/parameters/PathId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/UpdateConversationRequest' }
+      responses:
+        '200':
+          description: 更新后的会话
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Conversation' }
+
+  /v1/conversations/{id}/messages:
+    get:
+      tags: [Messages]
+      summary: 拉取历史消息（增量 after_seq）
+      parameters:
+        - $ref: '#/components/parameters/PathId'
+        - name: after_seq
+          in: query
+          schema: { type: integer, minimum: 0 }
+          description: 返回 seq 大于该值的消息
+        - $ref: '#/components/parameters/Limit'
+      responses:
+        '200':
+          description: 消息列表
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: '#/components/schemas/Message' }
+    post:
+      tags: [Messages]
+      summary: 发送消息（触发 Agent，结果流式经 WebSocket）
+      parameters:
+        - $ref: '#/components/parameters/PathId'
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/SendMessageRequest' }
+      responses:
+        '202':
+          description: 已接收并开始处理；增量输出经 WS 推送
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Message' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+
+  # ---------------- Providers（每用户） ----------------
+  /v1/providers:
+    get:
+      tags: [Providers]
+      summary: 我的模型供应商列表
+      responses:
+        '200':
+          description: 供应商列表
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: '#/components/schemas/Provider' }
+    post:
+      tags: [Providers]
+      summary: 添加模型供应商
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/CreateProviderRequest' }
+      responses:
+        '201':
+          description: 已创建（不回显密钥明文）
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Provider' }
+
+  /v1/providers/{id}:
+    patch:
+      tags: [Providers]
+      summary: 修改供应商
+      parameters:
+        - $ref: '#/components/parameters/PathId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/CreateProviderRequest' }
+      responses:
+        '200':
+          description: 已更新
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Provider' }
+    delete:
+      tags: [Providers]
+      summary: 删除供应商
+      parameters:
+        - $ref: '#/components/parameters/PathId'
+      responses:
+        '204': { description: 已删除 }
+
+  /v1/providers/{id}/test:
+    post:
+      tags: [Providers]
+      summary: 供应商连通性测试
+      parameters:
+        - $ref: '#/components/parameters/PathId'
+      responses:
+        '200':
+          description: 测试结果
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/TestResult' }
+
+  # ---------------- Models（每用户） ----------------
+  /v1/models:
+    get:
+      tags: [Models]
+      summary: 我的模型列表
+      responses:
+        '200':
+          description: 模型列表
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: '#/components/schemas/Model' }
+    post:
+      tags: [Models]
+      summary: 注册模型
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/CreateModelRequest' }
+      responses:
+        '201':
+          description: 已创建
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Model' }
+
+  /v1/models/{id}:
+    patch:
+      tags: [Models]
+      summary: 修改模型（启停 / 标签）
+      parameters:
+        - $ref: '#/components/parameters/PathId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/CreateModelRequest' }
+      responses:
+        '200':
+          description: 已更新
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Model' }
+    delete:
+      tags: [Models]
+      summary: 删除模型
+      parameters:
+        - $ref: '#/components/parameters/PathId'
+      responses:
+        '204': { description: 已删除 }
+
+  /v1/models/available:
+    get:
+      tags: [Models]
+      summary: 当前用户可用模型（供各端切换）
+      responses:
+        '200':
+          description: 可用模型列表
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: '#/components/schemas/AvailableModel' }
+
+  # ---------------- ModelBindings ----------------
+  /v1/model-bindings:
+    get:
+      tags: [ModelBindings]
+      summary: 我的功能→模型绑定
+      responses:
+        '200':
+          description: 绑定列表
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: '#/components/schemas/ModelBinding' }
+    put:
+      tags: [ModelBindings]
+      summary: 批量覆盖功能绑定（含 fallback）
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/UpsertBindingsRequest' }
+      responses:
+        '200':
+          description: 更新后的绑定
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: '#/components/schemas/ModelBinding' }
+
+  # ---------------- Knowledge（成员使用） ----------------
+  /v1/knowledge-bases:
+    get:
+      tags: [Knowledge]
+      summary: 管理员已开放的知识库列表
+      responses:
+        '200':
+          description: 知识库列表
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: '#/components/schemas/KnowledgeBase' }
+
+  /v1/knowledge/retrieve:
+    post:
+      tags: [Knowledge]
+      summary: 检索知识库（调试/预览）
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/RetrieveRequest' }
+      responses:
+        '200':
+          description: 检索结果
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/RetrieveResponse' }
+
+  # ---------------- Admin: Users ----------------
+  /v1/admin/users:
+    get:
+      tags: [Admin-Users]
+      summary: 成员列表（管理员）
+      parameters:
+        - $ref: '#/components/parameters/Cursor'
+        - $ref: '#/components/parameters/Limit'
+      responses:
+        '200':
+          description: 用户列表
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/UserList' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+    post:
+      tags: [Admin-Users]
+      summary: 直接创建成员（管理员）
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/CreateUserRequest' }
+      responses:
+        '201':
+          description: 已创建
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/User' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+
+  /v1/admin/users/{id}:
+    patch:
+      tags: [Admin-Users]
+      summary: 变更角色 / 启用禁用（管理员）
+      parameters:
+        - $ref: '#/components/parameters/PathId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/UpdateUserRequest' }
+      responses:
+        '200':
+          description: 已更新
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/User' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+    delete:
+      tags: [Admin-Users]
+      summary: 删除成员（管理员）
+      parameters:
+        - $ref: '#/components/parameters/PathId'
+      responses:
+        '204': { description: 已删除 }
+        '403': { $ref: '#/components/responses/Forbidden' }
+
+  # ---------------- Admin: Invitations ----------------
+  /v1/admin/invitations:
+    get:
+      tags: [Admin-Invitations]
+      summary: 邀请列表（管理员）
+      responses:
+        '200':
+          description: 邀请列表
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: '#/components/schemas/Invitation' }
+    post:
+      tags: [Admin-Invitations]
+      summary: 邀请成员（管理员）
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/CreateInvitationRequest' }
+      responses:
+        '201':
+          description: 已创建邀请（返回一次性 token 用于邀请链接）
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/InvitationWithToken' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+
+  # ---------------- Admin: Knowledge Connectors ----------------
+  /v1/admin/knowledge-connectors:
+    get:
+      tags: [Admin-KnowledgeConnectors]
+      summary: 知识库连接器列表（管理员，含密钥状态不回显明文）
+      responses:
+        '200':
+          description: 连接器列表
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: '#/components/schemas/Connector' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+    post:
+      tags: [Admin-KnowledgeConnectors]
+      summary: 添加连接器（管理员；endpoint/credentials 可空以预留）
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/CreateConnectorRequest' }
+      responses:
+        '201':
+          description: 已创建
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Connector' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+
+  /v1/admin/knowledge-connectors/{id}:
+    patch:
+      tags: [Admin-KnowledgeConnectors]
+      summary: 修改连接器（管理员）
+      parameters:
+        - $ref: '#/components/parameters/PathId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/CreateConnectorRequest' }
+      responses:
+        '200':
+          description: 已更新
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Connector' }
+    delete:
+      tags: [Admin-KnowledgeConnectors]
+      summary: 删除连接器（管理员）
+      parameters:
+        - $ref: '#/components/parameters/PathId'
+      responses:
+        '204': { description: 已删除 }
+
+  /v1/admin/knowledge-connectors/{id}/test:
+    post:
+      tags: [Admin-KnowledgeConnectors]
+      summary: 连接器连通性测试（管理员）
+      parameters:
+        - $ref: '#/components/parameters/PathId'
+      responses:
+        '200':
+          description: 测试结果
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/TestResult' }
+
+  # ---------------- Admin: Audit ----------------
+  /v1/admin/audit-logs:
+    get:
+      tags: [Admin-Audit]
+      summary: 审计日志查询（管理员）
+      parameters:
+        - name: action
+          in: query
+          schema: { type: string }
+        - name: actor_user_id
+          in: query
+          schema: { type: string, format: uuid }
+        - $ref: '#/components/parameters/Cursor'
+        - $ref: '#/components/parameters/Limit'
+      responses:
+        '200':
+          description: 审计日志列表
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: '#/components/schemas/AuditLog' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+
+  parameters:
+    PathId:
+      name: id
+      in: path
+      required: true
+      schema: { type: string, format: uuid }
+    IdempotencyKey:
+      name: Idempotency-Key
+      in: header
+      required: false
+      description: 幂等键（UUIDv4）；同一键 24h 内重复提交只生效一次
+      schema: { type: string, format: uuid }
+    Cursor:
+      name: cursor
+      in: query
+      description: 游标分页，上一页返回的 next_cursor
+      schema: { type: string }
+    Limit:
+      name: limit
+      in: query
+      schema: { type: integer, minimum: 1, maximum: 100, default: 30 }
+
+  responses:
+    Unauthorized:
+      description: 未认证/令牌失效
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Error' }
+    Forbidden:
+      description: 无权限（需管理员）
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Error' }
+    NotFound:
+      description: 资源不存在
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Error' }
+    TooManyRequests:
+      description: 触发限流
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Error' }
+
+  schemas:
+    Error:
+      type: object
+      required: [code, message]
+      properties:
+        code:
+          type: string
+          description: 机器可读错误码
+          enum:
+            - AUTH_INVALID_CREDENTIALS
+            - AUTH_TOKEN_EXPIRED
+            - AUTH_TOKEN_INVALID
+            - AUTH_REFRESH_REUSED
+            - FORBIDDEN_ROLE
+            - RESOURCE_NOT_FOUND
+            - VALIDATION_ERROR
+            - CONFLICT_IDEMPOTENCY
+            - RATE_LIMITED
+            - PROVIDER_TEST_FAILED
+            - MODEL_NOT_AVAILABLE
+            - MODEL_BINDING_INVALID
+            - KB_NOT_CONFIGURED
+            - KB_CONNECTOR_DISABLED
+            - KB_UPSTREAM_ERROR
+            - CANCEL_NOT_ALLOWED
+            - INTERNAL_ERROR
+            - SERVICE_UNAVAILABLE
+        message: { type: string }
+        details: { type: object, additionalProperties: true, description: 建议携带 request_id 便于排障 }
+
+    LoginRequest:
+      type: object
+      required: [email, password]
+      properties:
+        email: { type: string, format: email }
+        password: { type: string, minLength: 8 }
+
+    RefreshRequest:
+      type: object
+      required: [refresh_token]
+      properties:
+        refresh_token: { type: string }
+
+    TokenPair:
+      type: object
+      required: [access_token, refresh_token, token_type, expires_in]
+      properties:
+        access_token: { type: string }
+        refresh_token: { type: string }
+        token_type: { type: string, const: Bearer }
+        expires_in: { type: integer, description: access token 有效期（秒） }
+
+    User:
+      type: object
+      required: [id, email, role, status, created_at]
+      properties:
+        id: { type: string, format: uuid }
+        email: { type: string, format: email }
+        role: { type: string, enum: [admin, member] }
+        status: { type: string, enum: [active, disabled, pending] }
+        created_at: { type: string, format: date-time }
+
+    UserList:
+      type: object
+      required: [items]
+      properties:
+        items:
+          type: array
+          items: { $ref: '#/components/schemas/User' }
+        next_cursor: { type: [string, 'null'] }
+
+    Device:
+      type: object
+      required: [id, name, platform, revoked]
+      properties:
+        id: { type: string, format: uuid }
+        name: { type: string }
+        platform: { type: string, enum: [web, cli, ios, macos] }
+        last_seen_at: { type: [string, 'null'], format: date-time }
+        revoked: { type: boolean }
+
+    Conversation:
+      type: object
+      required: [id, title, created_at, updated_at]
+      properties:
+        id: { type: string, format: uuid }
+        title: { type: string }
+        model_id: { type: [string, 'null'], format: uuid }
+        created_at: { type: string, format: date-time }
+        updated_at: { type: string, format: date-time }
+
+    ConversationList:
+      type: object
+      required: [items]
+      properties:
+        items:
+          type: array
+          items: { $ref: '#/components/schemas/Conversation' }
+        next_cursor: { type: [string, 'null'] }
+
+    CreateConversationRequest:
+      type: object
+      properties:
+        title: { type: string }
+        model_id: { type: [string, 'null'], format: uuid }
+
+    UpdateConversationRequest:
+      type: object
+      properties:
+        title: { type: string }
+        model_id: { type: [string, 'null'], format: uuid }
+
+    Message:
+      type: object
+      required: [id, conversation_id, role, content, seq, created_at]
+      properties:
+        id: { type: string, format: uuid }
+        conversation_id: { type: string, format: uuid }
+        role: { type: string, enum: [user, assistant, system, tool] }
+        content: { type: string }
+        seq: { type: integer, minimum: 1 }
+        created_at: { type: string, format: date-time }
+
+    SendMessageRequest:
+      type: object
+      required: [content]
+      properties:
+        content: { type: string, minLength: 1 }
+        model_id: { type: [string, 'null'], format: uuid, description: 覆盖本次使用的模型 }
+
+    Provider:
+      type: object
+      required: [id, type, base_url, enabled, has_credentials]
+      properties:
+        id: { type: string, format: uuid }
+        type: { type: string, description: openai/anthropic/huawei_maas/ollama/openai_compatible }
+        label: { type: [string, 'null'] }
+        base_url: { type: string }
+        enabled: { type: boolean }
+        has_credentials: { type: boolean, description: 是否已配置密钥（不返回明文） }
+
+    CreateProviderRequest:
+      type: object
+      required: [type, base_url, credentials]
+      properties:
+        type: { type: string }
+        label: { type: string }
+        base_url: { type: string }
+        credentials: { type: string, description: API Key（服务端加密存储，不回显） }
+        enabled: { type: boolean, default: true }
+
+    Model:
+      type: object
+      required: [id, provider_id, model_key, capabilities, enabled]
+      properties:
+        id: { type: string, format: uuid }
+        provider_id: { type: string, format: uuid }
+        model_key: { type: string }
+        display_name: { type: [string, 'null'] }
+        capabilities:
+          type: array
+          items: { type: string, enum: [chat, embedding, vision, tool_calling, long_context] }
+        ctx_len: { type: [integer, 'null'] }
+        enabled: { type: boolean }
+
+    CreateModelRequest:
+      type: object
+      required: [provider_id, model_key, capabilities]
+      properties:
+        provider_id: { type: string, format: uuid }
+        model_key: { type: string }
+        display_name: { type: string }
+        capabilities:
+          type: array
+          items: { type: string, enum: [chat, embedding, vision, tool_calling, long_context] }
+        ctx_len: { type: integer }
+        enabled: { type: boolean, default: true }
+
+    AvailableModel:
+      type: object
+      required: [id, display_name, capabilities]
+      properties:
+        id: { type: string, format: uuid }
+        display_name: { type: [string, 'null'] }
+        provider_label: { type: [string, 'null'] }
+        capabilities:
+          type: array
+          items: { type: string }
+
+    ModelBinding:
+      type: object
+      required: [purpose, model_id]
+      properties:
+        purpose:
+          type: string
+          enum: [main, title, summary, memory_extract, embedding, tool_plan]
+        model_id: { type: string, format: uuid }
+        fallback_ids:
+          type: array
+          items: { type: string, format: uuid }
+        params: { type: object, additionalProperties: true }
+
+    UpsertBindingsRequest:
+      type: object
+      required: [bindings]
+      properties:
+        bindings:
+          type: array
+          items: { $ref: '#/components/schemas/ModelBinding' }
+
+    KnowledgeBase:
+      type: object
+      required: [connector_id, kb_id, name]
+      properties:
+        connector_id: { type: string, format: uuid }
+        kb_id: { type: string }
+        name: { type: string }
+        description: { type: [string, 'null'] }
+
+    RetrieveRequest:
+      type: object
+      required: [query]
+      properties:
+        connector_id: { type: string, format: uuid }
+        kb_ids:
+          type: array
+          items: { type: string }
+        query: { type: string }
+        top_k: { type: integer, minimum: 1, maximum: 20, default: 5 }
+        filters: { type: object, additionalProperties: true }
+
+    RetrieveResponse:
+      type: object
+      required: [chunks]
+      properties:
+        chunks:
+          type: array
+          items:
+            type: object
+            required: [content, score]
+            properties:
+              content: { type: string }
+              score: { type: number }
+              source: { type: [string, 'null'] }
+              metadata: { type: object, additionalProperties: true }
+
+    CreateUserRequest:
+      type: object
+      required: [email, role]
+      properties:
+        email: { type: string, format: email }
+        role: { type: string, enum: [admin, member] }
+        password: { type: string, minLength: 8 }
+
+    UpdateUserRequest:
+      type: object
+      properties:
+        role: { type: string, enum: [admin, member] }
+        status: { type: string, enum: [active, disabled, pending] }
+
+    CreateInvitationRequest:
+      type: object
+      required: [email, role]
+      properties:
+        email: { type: string, format: email }
+        role: { type: string, enum: [admin, member], default: member }
+
+    Invitation:
+      type: object
+      required: [id, email, role, expires_at, accepted_at]
+      properties:
+        id: { type: string, format: uuid }
+        email: { type: string, format: email }
+        role: { type: string, enum: [admin, member] }
+        expires_at: { type: string, format: date-time }
+        accepted_at: { type: [string, 'null'], format: date-time }
+
+    InvitationWithToken:
+      allOf:
+        - $ref: '#/components/schemas/Invitation'
+        - type: object
+          required: [token]
+          properties:
+            token: { type: string, description: 一次性邀请令牌，用于拼接邀请链接（仅本次返回） }
+
+    Connector:
+      type: object
+      required: [id, type, name, enabled, visibility, has_credentials]
+      properties:
+        id: { type: string, format: uuid }
+        type: { type: string, enum: [ragflow, dify, fastgpt, qanything, custom] }
+        name: { type: string }
+        endpoint: { type: [string, 'null'], description: 可为空以预留 }
+        enabled: { type: boolean }
+        visibility: { type: string, enum: [all_members, selected] }
+        has_credentials: { type: boolean }
+
+    CreateConnectorRequest:
+      type: object
+      required: [type, name]
+      properties:
+        type: { type: string, enum: [ragflow, dify, fastgpt, qanything, custom] }
+        name: { type: string }
+        endpoint: { type: string, description: 可空（部署地址预留） }
+        credentials: { type: string, description: API Key（可空；加密存储，不回显） }
+        config: { type: object, additionalProperties: true }
+        visibility: { type: string, enum: [all_members, selected], default: all_members }
+        enabled: { type: boolean, default: false }
+
+    TestResult:
+      type: object
+      required: [ok]
+      properties:
+        ok: { type: boolean }
+        latency_ms: { type: integer }
+        detail: { type: string }
+
+    AuditLog:
+      type: object
+      required: [id, action, created_at]
+      properties:
+        id: { type: string, format: uuid }
+        actor_user_id: { type: [string, 'null'], format: uuid }
+        action: { type: string }
+        target: { type: [string, 'null'] }
+        meta: { type: object, additionalProperties: true }
+        ip: { type: [string, 'null'] }
+        created_at: { type: string, format: date-time }

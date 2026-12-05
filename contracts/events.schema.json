@@ -1,0 +1,168 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://allroad.local/contracts/events.schema.json",
+  "title": "AllRoadEvent",
+  "description": "AllRoad 实时事件契约 v0.4（设计骨架）。服务端 -> 客户端的 WebSocket 事件信封与各事件载荷。",
+  "type": "object",
+  "required": ["id", "seq", "type", "ts", "payload"],
+  "properties": {
+    "id": {
+      "type": "string",
+      "format": "uuid",
+      "description": "事件唯一 ID"
+    },
+    "seq": {
+      "type": "integer",
+      "minimum": 1,
+      "description": "用户内全局单调递增序号，用于断线增量回放"
+    },
+    "user_id": {
+      "type": "string",
+      "format": "uuid",
+      "description": "事件归属用户"
+    },
+    "type": {
+      "type": "string",
+      "enum": [
+        "message.created",
+        "message.delta",
+        "agent.status",
+        "conversation.updated",
+        "memory.updated",
+        "device.presence",
+        "task.progress",
+        "kb.updated"
+      ]
+    },
+    "ts": {
+      "type": "string",
+      "format": "date-time",
+      "description": "服务端事件时间戳（UTC）"
+    },
+    "payload": {
+      "type": "object"
+    }
+  },
+  "allOf": [
+    {
+      "if": { "properties": { "type": { "const": "message.created" } }, "required": ["type"] },
+      "then": { "properties": { "payload": { "$ref": "#/$defs/MessageCreatedPayload" } } }
+    },
+    {
+      "if": { "properties": { "type": { "const": "message.delta" } }, "required": ["type"] },
+      "then": { "properties": { "payload": { "$ref": "#/$defs/MessageDeltaPayload" } } }
+    },
+    {
+      "if": { "properties": { "type": { "const": "agent.status" } }, "required": ["type"] },
+      "then": { "properties": { "payload": { "$ref": "#/$defs/AgentStatusPayload" } } }
+    },
+    {
+      "if": { "properties": { "type": { "const": "conversation.updated" } }, "required": ["type"] },
+      "then": { "properties": { "payload": { "$ref": "#/$defs/ConversationUpdatedPayload" } } }
+    },
+    {
+      "if": { "properties": { "type": { "const": "memory.updated" } }, "required": ["type"] },
+      "then": { "properties": { "payload": { "$ref": "#/$defs/MemoryUpdatedPayload" } } }
+    },
+    {
+      "if": { "properties": { "type": { "const": "device.presence" } }, "required": ["type"] },
+      "then": { "properties": { "payload": { "$ref": "#/$defs/DevicePresencePayload" } } }
+    },
+    {
+      "if": { "properties": { "type": { "const": "task.progress" } }, "required": ["type"] },
+      "then": { "properties": { "payload": { "$ref": "#/$defs/TaskProgressPayload" } } }
+    },
+    {
+      "if": { "properties": { "type": { "const": "kb.updated" } }, "required": ["type"] },
+      "then": { "properties": { "payload": { "$ref": "#/$defs/KbUpdatedPayload" } } }
+    }
+  ],
+  "$defs": {
+    "Message": {
+      "type": "object",
+      "required": ["id", "conversation_id", "role", "content", "seq", "created_at"],
+      "properties": {
+        "id": { "type": "string", "format": "uuid" },
+        "conversation_id": { "type": "string", "format": "uuid" },
+        "role": { "type": "string", "enum": ["user", "assistant", "system", "tool"] },
+        "content": { "type": "string" },
+        "seq": { "type": "integer", "minimum": 1, "description": "会话内消息序号" },
+        "created_at": { "type": "string", "format": "date-time" }
+      }
+    },
+    "MessageCreatedPayload": {
+      "type": "object",
+      "required": ["conversation_id", "message"],
+      "properties": {
+        "conversation_id": { "type": "string", "format": "uuid" },
+        "message": { "$ref": "#/$defs/Message" }
+      }
+    },
+    "MessageDeltaPayload": {
+      "type": "object",
+      "required": ["conversation_id", "message_id", "delta", "seq"],
+      "properties": {
+        "conversation_id": { "type": "string", "format": "uuid" },
+        "message_id": { "type": "string", "format": "uuid" },
+        "delta": { "type": "string", "description": "流式输出分片文本" },
+        "seq": { "type": "integer", "minimum": 1 }
+      }
+    },
+    "AgentStatusPayload": {
+      "type": "object",
+      "required": ["conversation_id", "status"],
+      "properties": {
+        "conversation_id": { "type": "string", "format": "uuid" },
+        "status": { "type": "string", "enum": ["thinking", "tool_call", "done", "error", "canceled"] },
+        "tool_name": { "type": "string" },
+        "detail": { "type": "string" }
+      }
+    },
+    "ConversationUpdatedPayload": {
+      "type": "object",
+      "required": ["conversation_id", "patch"],
+      "properties": {
+        "conversation_id": { "type": "string", "format": "uuid" },
+        "patch": { "type": "object", "description": "发生变化的字段，如 title/model_id" }
+      }
+    },
+    "MemoryUpdatedPayload": {
+      "type": "object",
+      "required": ["memory_id", "kind"],
+      "properties": {
+        "memory_id": { "type": "string", "format": "uuid" },
+        "kind": { "type": "string" },
+        "digest": { "type": "string", "description": "脱敏摘要，供客户端刷新提示" },
+        "deleted": { "type": "boolean", "default": false }
+      }
+    },
+    "DevicePresencePayload": {
+      "type": "object",
+      "required": ["device_id", "online"],
+      "properties": {
+        "device_id": { "type": "string", "format": "uuid" },
+        "online": { "type": "boolean" },
+        "platform": { "type": "string", "enum": ["web", "cli", "ios", "macos"] }
+      }
+    },
+    "TaskProgressPayload": {
+      "type": "object",
+      "required": ["task_id", "percent"],
+      "properties": {
+        "task_id": { "type": "string", "format": "uuid" },
+        "percent": { "type": "integer", "minimum": 0, "maximum": 100 },
+        "status": { "type": "string", "enum": ["queued", "running", "succeeded", "failed", "canceled"] },
+        "message": { "type": "string" }
+      }
+    },
+    "KbUpdatedPayload": {
+      "type": "object",
+      "required": ["connector_id", "enabled"],
+      "properties": {
+        "connector_id": { "type": "string", "format": "uuid" },
+        "enabled": { "type": "boolean" },
+        "name": { "type": "string" }
+      }
+    }
+  }
+}

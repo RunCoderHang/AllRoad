@@ -1,0 +1,34 @@
+backend/.env.example
+  h_80048dc44a048d 1-9
+backend/.gitignore
+  h_80048dc44a048d 1-20
+backend/app/__init__.py
+  h_80048dc44a048d 1
+backend/app/config.py
+  h_80048dc44a048d 1-24
+backend/app/db.py
+  h_80048dc44a048d 1-21
+backend/app/main.py
+  h_80048dc44a048d 1-52
+backend/app/redis_client.py
+  h_80048dc44a048d 1-11
+backend/requirements-dev.txt
+  h_80048dc44a048d 1-5
+backend/requirements.txt
+  h_80048dc44a048d 1-7
+deploy/sprint1-A-setup.sh
+  h_80048dc44a048d 1-57
+docs/M1-任务拆解.md
+  h_80048dc44a048d 1-211
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "61db523f16580d92415176ea449fa758890d1d2c",
+  "prompts": {},
+  "humans": {
+    "h_80048dc44a048d": {
+      "author": "RunCoderHang <hang6210@qq.com>"
+    }
+  }
+}

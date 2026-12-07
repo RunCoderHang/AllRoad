@@ -1,0 +1,24 @@
+backend/alembic.ini
+  h_80048dc44a048d 1-38
+backend/migrations/env.py
+  h_80048dc44a048d 1-47
+backend/migrations/script.py.mako
+  h_80048dc44a048d 1-22
+backend/migrations/versions/0001_initial_schema.py
+  h_80048dc44a048d 1-33
+backend/requirements.txt
+  h_80048dc44a048d 8
+deploy/sprint1-B-migrate.sh
+  h_80048dc44a048d 1-45
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "4f96f8853012c4ea6f5c2a4f0db8a2ff6857fb7a",
+  "prompts": {},
+  "humans": {
+    "h_80048dc44a048d": {
+      "author": "RunCoderHang <hang6210@qq.com>"
+    }
+  }
+}

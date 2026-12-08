@@ -1,8 +1,9 @@
 # AllRoad · 细化设计：数据模型与接口契约
 
-> 版本：v0.4（与主方案 AllRoad-产品与技术方案.md 对齐）
-> 日期：2026-11-30
+> 版本：v0.5（与主方案 AllRoad-产品与技术方案.md v0.5 对齐）
+> 日期：2026-12-08
 > 性质：**设计契约文档**。含 DDL / OpenAPI / 事件 Schema，用于评审与后续迁移、SDK 生成；**不含业务实现代码**。
+> **v0.5 变更**：新增多智能体三表（`agents` / `skills` / `agent_skills`）与 Agents / Skills 接口域；`conversations` 增加 `agent_id`；`agents/skills` 采用**读写分离 RLS**（team/system 可读、owner 可写）。
 
 ---
 
@@ -47,7 +48,11 @@
 ```
 users 1 ──< devices
 users 1 ──< sessions
-users 1 ──< conversations 1 ──< messages
+users 1 ──< agents（多智能体，visibility：private/team/system）
+users 1 ──< skills（技能包，独立资源）
+agents N ──< agent_skills >── N skills（关联表）
+users 1 ──< conversations >── agents（conversations.agent_id，可空=通用）
+conversations 1 ──< messages
 users 1 ──< event_log
 users 1 ──< tasks
 users 1 ──< memories
@@ -68,7 +73,10 @@ conversations 1 ──< tasks
 | `audit_logs` | 审计 | 操作者/动作/目标/IP |
 | `devices` | 设备 | 平台枚举、可吊销 |
 | `sessions` | 登录会话 | refresh token 哈希、过期 |
-| `conversations` | 会话 | 可挂 `model_id`（会话级模型覆盖） |
+| **`agents`** | **智能体（一等公民）** | owner 自建（private/team）或管理员发布（system）；人设/示例/工具白名单/知识库/默认模型/参数；`examples` 为结构化 few-shot 数组 |
+| **`skills`** | **技能包（独立可复用）** | 提示词+工具+知识库+可选模型（NULL=继承智能体）；visibility 同 agents |
+| **`agent_skills`** | 智能体↔技能关联 | 联合主键；可见性跟随所挂智能体（EXISTS 策略） |
+| `conversations` | 会话 | **`agent_id` 归属智能体（可空=通用）**；可挂 `model_id`（会话级模型覆盖） |
 | `messages` | 消息 | 会话内 `seq` 唯一、`user_id` 冗余利于 RLS |
 | `event_log` | 事件日志/Outbox | 用户内 `seq` 唯一、`delivered_at` 待投递 |
 | `tasks` | 长任务 | 状态/进度/结果 |
@@ -127,6 +135,8 @@ conversations 1 ──< tasks
 | Auth | `POST /v1/auth/login`、`POST /v1/auth/refresh` | 登录/刷新 | 公开 |
 | Me | `GET /v1/me` | 当前用户与角色 | 登录 |
 | Devices | `GET /v1/devices`、`DELETE /v1/devices/{id}` | 设备列表/远程登出 | 登录 |
+| **Agents** | `GET/POST /v1/agents`、`GET/PATCH/DELETE /v1/agents/{id}` | **多智能体 CRUD**（列表含 private/team/system，可 `?scope=` 过滤） | 登录（写仅 owner） |
+| **Skills** | `GET/POST /v1/skills`、`PATCH/DELETE /v1/skills/{id}` | **技能包 CRUD**（独立资源，被智能体选择复用） | 登录（写仅 owner） |
 | Conversations | `GET/POST /v1/conversations`、`GET/PATCH /v1/conversations/{id}` | 会话 | 登录 |
 | Messages | `GET/POST /v1/conversations/{id}/messages` | 历史/发送（流式走 WS） | 登录 |
 | Providers | `GET/POST /v1/providers`、`PATCH/DELETE /v1/providers/{id}`、`POST .../test` | **自己的**供应商 | 登录 |
@@ -273,8 +283,9 @@ access 过期 → POST /v1/auth/refresh {refresh_token} → 新令牌对（轮�
 - 成本 = `prompt_tokens×price_in + completion_tokens×price_out`（价格在 `models` 表）。
 - 权限：成员查自己的（RLS），管理员查全站汇总（物化视图不支持 RLS，应用层按 `user_id` 过滤）。
 
-### 6.6 部署后仍需校准
+### 6.6 部署后仍需校准 / 后置项
 
 1. RAGFlow 实际返回字段名（按版本）。
 2. 物化视图刷新频率是否满足看板实时性。
-3. 基础表之外的更多派生统计（如在线设备趋势，可复用 Redis）。
+3. **`agent.updated` / `skill.updated` 事件暂后置**（低频变更，前端刷新拉取即可；进入 events.schema.json 前需评估广播范围——team/system 资源跨用户可见，不能仅按 owner 频道广播）。
+4. `agents.examples` 的运行时注入格式（few-shot 消息拼装规则）在 Agent 编排实现时细化。

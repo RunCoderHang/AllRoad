@@ -1,6 +1,8 @@
 -- ============================================================================
--- AllRoad 数据模型 DDL（设计契约 v0.4）
+-- AllRoad 数据模型 DDL（设计契约 v0.5）
 -- 目标数据库：PostgreSQL 16 + pgvector
+-- v0.5 变更：新增多智能体三表（agents / skills / agent_skills），
+--           conversations 增加 agent_id（会话归属智能体）。
 -- 说明：本文件是「数据设计契约」，用于评审与后续迁移（Alembic）参考，
 --       不包含任何业务实现逻辑。
 -- 关键约定：
@@ -27,6 +29,7 @@ CREATE TYPE message_role       AS ENUM ('user', 'assistant', 'system', 'tool');
 CREATE TYPE task_status        AS ENUM ('queued', 'running', 'succeeded', 'failed', 'canceled');
 CREATE TYPE connector_type     AS ENUM ('ragflow', 'dify', 'fastgpt', 'qanything', 'custom');
 CREATE TYPE connector_visibility AS ENUM ('all_members', 'selected');
+CREATE TYPE visibility_scope   AS ENUM ('private', 'team', 'system'); -- 智能体/技能可见性
 
 -- ----------------------------------------------------------------------------
 -- 用户 / 权限
@@ -138,17 +141,72 @@ CREATE TABLE model_bindings (
 );
 
 -- ----------------------------------------------------------------------------
+-- 多智能体 / 技能包（v0.5：智能体为一等公民；Skill 为独立可复用资源）
+-- ----------------------------------------------------------------------------
+CREATE TABLE agents (
+    id               uuid        PRIMARY KEY DEFAULT gen_random_uuid(),
+    owner_user_id    uuid        NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    name             text        NOT NULL,
+    icon             text,                        -- emoji 或图标标识，如 🤖
+    description      text,                        -- 一句话简介
+    system_prompt    text        NOT NULL DEFAULT '',   -- 人设：角色设定
+    tone             text,                        -- 语气：专业/友好/简洁
+    opening          text,                        -- 开场白
+    examples         jsonb       NOT NULL DEFAULT '[]',  -- 结构化示例（few-shot），见下方说明
+    tool_allowlist   text[]      NOT NULL DEFAULT '{}',  -- 工具白名单；空数组=不允许任何工具
+    kb_connector_ids uuid[]      NOT NULL DEFAULT '{}',  -- 绑定知识库连接器（逻辑引用，非 FK）
+    default_model_id uuid        REFERENCES models(id) ON DELETE SET NULL, -- 默认模型（可空）
+    params           jsonb       NOT NULL DEFAULT '{}',  -- {temperature, ctx_len, stream}
+    visibility       visibility_scope NOT NULL DEFAULT 'private',
+    enabled          boolean     NOT NULL DEFAULT true,
+    created_at       timestamptz NOT NULL DEFAULT now(),
+    updated_at       timestamptz NOT NULL DEFAULT now(),
+    UNIQUE (owner_user_id, name)
+);
+CREATE INDEX idx_agents_owner ON agents (owner_user_id);
+COMMENT ON COLUMN agents.examples IS
+  '结构化示例数组：[{title, user, assistant, enabled, order}]；title 可空，enabled 单条启停，order 决定注入顺序';
+COMMENT ON COLUMN agents.tool_allowlist IS
+  '允许该智能体调用的工具名白名单（web_search/code_exec/kb_retrieve/http_fetch/file_io/mcp:*）；未列出的工具运行时禁用';
+
+CREATE TABLE skills (
+    id               uuid        PRIMARY KEY DEFAULT gen_random_uuid(),
+    owner_user_id    uuid        NOT NULL REFERENCES users(id) ON DELETE CASCADE, -- 系统 Skill 的 owner=创建它的管理员
+    name             text        NOT NULL,
+    description      text,
+    system_prompt    text        NOT NULL DEFAULT '',
+    examples         jsonb       NOT NULL DEFAULT '[]',  -- 结构化示例（同 agents.examples）
+    tool_allowlist   text[]      NOT NULL DEFAULT '{}',
+    kb_connector_ids uuid[]      NOT NULL DEFAULT '{}',
+    model_id         uuid        REFERENCES models(id) ON DELETE SET NULL, -- NULL=继承智能体所选模型
+    visibility       visibility_scope NOT NULL DEFAULT 'private',
+    enabled          boolean     NOT NULL DEFAULT true,
+    created_at       timestamptz NOT NULL DEFAULT now(),
+    updated_at       timestamptz NOT NULL DEFAULT now(),
+    UNIQUE (owner_user_id, name)
+);
+CREATE INDEX idx_skills_owner ON skills (owner_user_id);
+
+CREATE TABLE agent_skills (
+    agent_id  uuid NOT NULL REFERENCES agents(id) ON DELETE CASCADE,
+    skill_id  uuid NOT NULL REFERENCES skills(id) ON DELETE CASCADE,
+    PRIMARY KEY (agent_id, skill_id)
+);
+
+-- ----------------------------------------------------------------------------
 -- 对话 / 消息 / 事件
 -- ----------------------------------------------------------------------------
 CREATE TABLE conversations (
     id         uuid        PRIMARY KEY DEFAULT gen_random_uuid(),
     user_id    uuid        NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    agent_id   uuid        REFERENCES agents(id) ON DELETE SET NULL, -- 会话归属的智能体（可空=通用）
     title      text        NOT NULL DEFAULT '新会话',
     model_id   uuid        REFERENCES models(id) ON DELETE SET NULL, -- 会话级模型覆盖（可空）
     created_at timestamptz NOT NULL DEFAULT now(),
     updated_at timestamptz NOT NULL DEFAULT now()
 );
 CREATE INDEX idx_conversations_user ON conversations (user_id, updated_at DESC);
+CREATE INDEX idx_conversations_agent ON conversations (agent_id, updated_at DESC);
 
 CREATE TABLE messages (
     id              uuid         PRIMARY KEY DEFAULT gen_random_uuid(),
@@ -265,6 +323,8 @@ CREATE TRIGGER trg_conversations_updated_upd  BEFORE UPDATE ON conversations    
 CREATE TRIGGER trg_tasks_updated_upd          BEFORE UPDATE ON tasks                 FOR EACH ROW EXECUTE FUNCTION set_updated_at();
 CREATE TRIGGER trg_memories_updated_upd       BEFORE UPDATE ON memories              FOR EACH ROW EXECUTE FUNCTION set_updated_at();
 CREATE TRIGGER trg_connectors_updated_upd     BEFORE UPDATE ON knowledge_connectors  FOR EACH ROW EXECUTE FUNCTION set_updated_at();
+CREATE TRIGGER trg_agents_updated_upd         BEFORE UPDATE ON agents                FOR EACH ROW EXECUTE FUNCTION set_updated_at();
+CREATE TRIGGER trg_skills_updated_upd         BEFORE UPDATE ON skills                FOR EACH ROW EXECUTE FUNCTION set_updated_at();
 
 -- ----------------------------------------------------------------------------
 -- 行级安全（RLS）
@@ -284,6 +344,9 @@ ALTER TABLE memories           ENABLE ROW LEVEL SECURITY;
 ALTER TABLE model_providers    ENABLE ROW LEVEL SECURITY;
 ALTER TABLE models             ENABLE ROW LEVEL SECURITY;
 ALTER TABLE model_bindings     ENABLE ROW LEVEL SECURITY;
+ALTER TABLE agents             ENABLE ROW LEVEL SECURITY;
+ALTER TABLE skills             ENABLE ROW LEVEL SECURITY;
+ALTER TABLE agent_skills       ENABLE ROW LEVEL SECURITY;
 
 CREATE POLICY p_devices_owner       ON devices         USING (user_id = current_setting('app.user_id', true)::uuid) WITH CHECK (user_id = current_setting('app.user_id', true)::uuid);
 CREATE POLICY p_sessions_owner      ON sessions        USING (user_id = current_setting('app.user_id', true)::uuid) WITH CHECK (user_id = current_setting('app.user_id', true)::uuid);
@@ -296,6 +359,28 @@ CREATE POLICY p_memories_owner      ON memories        USING (user_id = current_
 CREATE POLICY p_providers_owner     ON model_providers USING (owner_user_id = current_setting('app.user_id', true)::uuid) WITH CHECK (owner_user_id = current_setting('app.user_id', true)::uuid);
 CREATE POLICY p_models_owner        ON models          USING (owner_user_id = current_setting('app.user_id', true)::uuid) WITH CHECK (owner_user_id = current_setting('app.user_id', true)::uuid);
 CREATE POLICY p_bindings_owner      ON model_bindings  USING (user_id = current_setting('app.user_id', true)::uuid) WITH CHECK (user_id = current_setting('app.user_id', true)::uuid);
+
+-- 智能体/技能：读（SELECT）允许 owner 或 team/system 共享；写（INSERT/UPDATE/DELETE）仅 owner。
+-- RLS 多策略为 OR 语义：SELECT 时两策略任一命中即可；写操作仅命中 write 策略。
+CREATE POLICY p_agents_read  ON agents FOR SELECT
+    USING (owner_user_id = current_setting('app.user_id', true)::uuid OR visibility IN ('team', 'system'));
+CREATE POLICY p_agents_write ON agents FOR ALL
+    USING (owner_user_id = current_setting('app.user_id', true)::uuid)
+    WITH CHECK (owner_user_id = current_setting('app.user_id', true)::uuid);
+
+CREATE POLICY p_skills_read  ON skills FOR SELECT
+    USING (owner_user_id = current_setting('app.user_id', true)::uuid OR visibility IN ('team', 'system'));
+CREATE POLICY p_skills_write ON skills FOR ALL
+    USING (owner_user_id = current_setting('app.user_id', true)::uuid)
+    WITH CHECK (owner_user_id = current_setting('app.user_id', true)::uuid);
+
+-- 智能体-技能关联：经所挂智能体的可见性判定（读/写均需该智能体对当前用户可见或其 owner）
+CREATE POLICY p_agent_skills_access ON agent_skills USING (
+    EXISTS (SELECT 1 FROM agents a
+            WHERE a.id = agent_id
+              AND (a.owner_user_id = current_setting('app.user_id', true)::uuid
+                   OR a.visibility IN ('team', 'system')))
+);
 
 -- ----------------------------------------------------------------------------
 -- 幂等键（发送消息等写操作去重）

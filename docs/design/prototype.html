@@ -1,0 +1,1038 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>AllRoad · 界面原型 v7（同步 + 多端会话浏览）</title>
+<style>
+  :root{
+    --bg:#0a111d; --glow:#14294a; --topbar:rgba(10,17,29,.75);
+    --panel:#0f1a2e; --panel2:#13233b; --line:#1f3350;
+    --text:#e6edf7; --muted:#8296b3; --brand:#5b8def; --brand2:#7c5cff;
+    --ok:#34d399; --warn:#f59e0b; --danger:#ef6461; --user:#1f3a63; --asst:#122238;
+    --phone-border:#1b2942; --phone-notch:#0c1526; --term-bg:#05090f; --term-line:#14263f;
+    --radius:14px;
+  }
+  body[data-theme="light"]{
+    --bg:#f4f7fb; --glow:#dbe7fb; --topbar:rgba(255,255,255,.82);
+    --panel:#ffffff; --panel2:#f6f9fe; --line:#dbe4f0;
+    --text:#1d2b3a; --muted:#5b7089; --brand:#2563eb; --brand2:#6d28d9;
+    --ok:#059669; --warn:#b45309; --danger:#dc2626; --user:#dbeafe; --asst:#f1f5f9;
+    --phone-border:#cbd5e1; --phone-notch:#e2e8f0;
+  }
+  *{box-sizing:border-box}
+  html,body{margin:0;height:100%}
+  body{background:radial-gradient(1200px 600px at 80% -10%, var(--glow) 0%, var(--bg) 60%) fixed;
+    color:var(--text);font-family:-apple-system,BlinkMacSystemFont,"PingFang SC","Microsoft YaHei",system-ui,sans-serif;
+    -webkit-font-smoothing:antialiased;transition:background .2s,color .2s}
+  header.topbar{display:flex;align-items:center;gap:14px;padding:11px 20px;border-bottom:1px solid var(--line);
+    background:var(--topbar);backdrop-filter:blur(8px);position:sticky;top:0;z-index:20}
+  .brand{font-weight:700;font-size:18px}.brand .dot{color:var(--brand)}
+  .brand .sub{font-size:12px;color:var(--muted);font-weight:400;margin-left:8px}
+  .device-tabs{display:flex;gap:6px;margin-left:auto}
+  .device-tabs button,.iconbtn{background:var(--panel);color:var(--muted);border:1px solid var(--line);
+    padding:6px 12px;border-radius:9px;cursor:pointer;font-size:12px}
+  .device-tabs button.active{background:linear-gradient(135deg,var(--brand),var(--brand2));color:#fff;border-color:transparent}
+  .iconbtn{padding:6px 10px;font-size:14px;position:relative}
+  main{max-width:1200px;margin:18px auto;padding:0 16px 50px}
+  .device{display:none}.device.active{display:block}
+  .hint{color:var(--muted);font-size:12px;margin:0 0 12px}
+  .btn{background:var(--panel2);border:1px solid var(--line);color:var(--text);padding:8px 13px;border-radius:9px;cursor:pointer;font-size:12.5px}
+  .btn.primary{background:linear-gradient(135deg,var(--brand),var(--brand2));border:none;color:#fff}
+  .btn.ghost{background:transparent}
+  .btn.danger{color:var(--danger);border-color:rgba(220,38,38,.35)}
+
+  /* 登录 */
+  .loginwrap{display:grid;place-items:center;padding:26px 0}
+  .login{width:380px;background:var(--panel);border:1px solid var(--line);border-radius:16px;padding:26px;box-shadow:0 24px 60px rgba(0,0,0,.16)}
+  .login h1{margin:0 0 4px;font-size:20px}.login .sub{color:var(--muted);font-size:12px;margin-bottom:16px}
+  .login .row{display:flex;justify-content:space-between;align-items:center;margin:6px 0 14px;font-size:12px;color:var(--muted)}
+  .btn.full{width:100%;padding:11px}
+  .login .switch{margin-top:13px;text-align:center;font-size:12px;color:var(--muted)}
+  .login .switch a{color:var(--brand);cursor:pointer}
+  .field{margin-bottom:12px}
+  .field label{display:block;font-size:12px;color:var(--muted);margin-bottom:5px}
+  .req{color:var(--danger)}
+  .field input,.field textarea,.field select{width:100%;background:var(--panel2);border:1px solid var(--line);color:var(--text);
+    border-radius:9px;padding:9px 11px;font-size:13px;outline:none;font-family:inherit}
+  .field input:focus,.field textarea:focus{border-color:var(--brand)}
+  .field textarea{min-height:70px;resize:vertical}
+  .row2{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+
+  /* App shell */
+  .app{display:grid;grid-template-columns:244px 1fr;height:690px;background:var(--panel);
+    border:1px solid var(--line);border-radius:var(--radius);overflow:hidden;box-shadow:0 24px 60px rgba(0,0,0,.18)}
+  .navcol{border-right:1px solid var(--line);background:var(--panel2);display:flex;flex-direction:column;overflow:auto}
+  .navlogo{padding:13px 16px;font-weight:700}
+  .navsec{padding:8px 16px 4px;color:var(--muted);font-size:11px;letter-spacing:.5px;margin-top:6px}
+  .navitem{display:flex;gap:9px;align-items:center;padding:9px 16px;font-size:13px;color:var(--text);cursor:pointer;border-left:3px solid transparent}
+  .navitem:hover{background:rgba(37,99,235,.08)}
+  .navitem.active{background:rgba(37,99,235,.13);border-left-color:var(--brand);color:var(--brand)}
+  .navitem.admin{color:var(--warn)}
+  .navitem .kbd{margin-left:auto;font-size:10px;color:var(--muted);border:1px solid var(--line);border-radius:5px;padding:0 5px}
+  .conitem{padding:7px 16px 7px 34px;font-size:12.5px;color:var(--muted);cursor:pointer;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .conitem:hover{color:var(--text)}.conitem.active{color:var(--brand);background:rgba(37,99,235,.1)}
+  .conitem.newcon:hover{color:var(--brand)}
+  .aggroup{margin-bottom:2px}
+  .aghead{display:flex;align-items:center;gap:8px;padding:8px 16px;font-size:13px;color:var(--text);cursor:pointer;border-left:3px solid transparent}
+  .aghead:hover{background:rgba(37,99,235,.07)}.aghead.open{color:var(--brand)}
+  .aghead .caret{margin-left:auto;color:var(--muted);font-size:11px}
+  .aghead .cnt{font-size:10px;color:var(--muted);background:var(--panel);border:1px solid var(--line);border-radius:999px;padding:0 6px}
+  .navcol .spacer{flex:1}
+  .pillbtn{margin:10px 14px;padding:9px 10px;border-radius:10px;text-align:center;cursor:pointer;font-size:13px;
+    background:linear-gradient(135deg,var(--brand),var(--brand2));color:#fff;border:none}
+  .content{min-width:0;overflow:auto;position:relative}
+  .view{display:none;padding:18px}.view.active{display:block}
+  .viewhead{display:flex;align-items:center;gap:10px;margin-bottom:14px;flex-wrap:wrap}
+  .viewhead h2{font-size:16px;margin:0}.viewhead .sp{margin-left:auto}
+  .searchbox{background:var(--panel2);border:1px solid var(--line);color:var(--text);border-radius:9px;padding:7px 11px;font-size:12.5px;outline:none;width:200px}
+  .fchips{display:flex;gap:6px;flex-wrap:wrap}
+  .fchip{font-size:12px;padding:5px 11px;border-radius:999px;border:1px solid var(--line);background:var(--panel2);color:var(--muted);cursor:pointer}
+  .fchip.active{background:rgba(37,99,235,.14);border-color:var(--brand);color:var(--brand)}
+
+  .cards{display:grid;grid-template-columns:repeat(auto-fill,minmax(212px,1fr));gap:12px}
+  .card{background:var(--panel2);border:1px solid var(--line);border-radius:12px;padding:14px;cursor:pointer;position:relative}
+  .card:hover{border-color:var(--brand)}
+  .card .ico{width:34px;height:34px;border-radius:9px;display:grid;place-items:center;font-size:18px;background:rgba(37,99,235,.13);margin-bottom:8px}
+  .card h3{margin:0 0 4px;font-size:14px}
+  .card p{margin:0;color:var(--muted);font-size:12px;line-height:1.5}
+  .card .more{position:absolute;top:9px;right:9px;color:var(--muted);cursor:pointer;font-size:14px;padding:4px}
+  .card .more:hover{color:var(--brand)}
+  .card .star{position:absolute;top:9px;right:30px;color:var(--muted);cursor:pointer;font-size:13px}
+  .card .star.on{color:var(--warn)}
+  .tags{display:flex;gap:6px;flex-wrap:wrap;margin-top:9px}
+  .tag{font-size:11px;color:var(--brand);background:rgba(37,99,235,.1);border:1px solid rgba(37,99,235,.25);padding:1px 7px;border-radius:999px}
+  .tag.green{color:var(--ok);border-color:rgba(5,150,105,.3);background:rgba(5,150,105,.08)}
+  .tag.gray{color:var(--muted);border-color:var(--line);background:var(--panel)}
+  .tag.warn{color:var(--warn);border-color:rgba(180,83,9,.3);background:rgba(245,158,11,.08)}
+
+  /* Chat */
+  .chat{display:flex;flex-direction:column;height:100%}
+  .chat-top{display:flex;align-items:center;gap:9px;padding:10px 14px;border-bottom:1px solid var(--line);flex-wrap:wrap}
+  .agent-now{display:flex;align-items:center;gap:8px;font-weight:600;font-size:13px}
+  .sel{background:var(--panel2);color:var(--text);border:1px solid var(--line);border-radius:9px;padding:7px 9px;font-size:12px}
+  .chat-top .right{margin-left:auto;display:flex;gap:12px;align-items:center;font-size:12px;color:var(--muted)}
+  .presence{display:flex;align-items:center;gap:5px}.presence .d{width:7px;height:7px;border-radius:50%;background:var(--ok)}
+  .messages{flex:1;overflow:auto;padding:16px;display:flex;flex-direction:column;gap:12px}
+  .msg{max-width:84%;font-size:13.5px;line-height:1.6;position:relative}
+  .msg.user{align-self:flex-end;background:var(--user);padding:10px 14px;border-radius:12px 12px 4px 12px}
+  .msg.asst{align-self:flex-start;background:var(--asst);padding:12px 14px;border-radius:12px 12px 12px 4px;border:1px solid var(--line)}
+  .msg.asst .role{font-size:11px;color:var(--brand);margin-bottom:6px}
+  .msg .acts{display:none;gap:8px;margin-top:8px;font-size:11px;color:var(--muted)}
+  .msg:hover .acts{display:flex}
+  .msg .acts span{cursor:pointer}.msg .acts span:hover{color:var(--brand)}
+  .sources{display:flex;flex-wrap:wrap;gap:6px;margin-top:9px}
+  .chip{font-size:11px;color:var(--brand);background:rgba(37,99,235,.1);border:1px solid rgba(37,99,235,.25);padding:2px 8px;border-radius:999px;cursor:pointer}
+  .toolstate{font-size:12px;color:var(--warn);display:flex;gap:8px;align-items:center;padding:0 4px}
+  .dots i{display:inline-block;width:5px;height:5px;border-radius:50%;background:var(--warn);margin-right:3px;animation:blink 1.2s infinite}
+  .dots i:nth-child(2){animation-delay:.2s}.dots i:nth-child(3){animation-delay:.4s}
+  @keyframes blink{0%,100%{opacity:.25}50%{opacity:1}}
+  .empty{margin:auto;text-align:center;color:var(--muted);font-size:13px}
+  .empty .big{font-size:32px;margin-bottom:6px;opacity:.6}
+  .suggests{display:flex;gap:8px;flex-wrap:wrap;justify-content:center;margin-top:12px}
+  .suggest{font-size:12px;border:1px solid var(--line);background:var(--panel2);color:var(--text);border-radius:999px;padding:6px 13px;cursor:pointer}
+  .suggest:hover{border-color:var(--brand);color:var(--brand)}
+  .composer{display:flex;gap:9px;padding:11px 14px;border-top:1px solid var(--line);align-items:center}
+  .composer input{flex:1;background:var(--panel2);border:1px solid var(--line);color:var(--text);padding:10px 12px;border-radius:10px;font-size:13px;outline:none}
+  .composer input:focus{border-color:var(--brand)}
+  .ic{width:34px;height:34px;border-radius:9px;background:var(--panel2);border:1px solid var(--line);display:grid;place-items:center;cursor:pointer;font-size:15px}
+  .send{background:linear-gradient(135deg,var(--brand),var(--brand2));border:none;color:#fff;width:auto;padding:0 15px}
+  .cursor{display:inline-block;width:7px;height:15px;background:var(--brand);margin-left:2px;animation:blink 1s infinite}
+
+  /* Table / tabs */
+  table{width:100%;border-collapse:collapse;font-size:13px}
+  th,td{text-align:left;padding:9px 10px;border-bottom:1px solid var(--line)}
+  th{color:var(--muted);font-weight:500;font-size:12px}
+  .atabs{display:flex;gap:7px;margin-bottom:14px;border-bottom:1px solid var(--line);padding-bottom:10px;flex-wrap:wrap}
+  .atabs div{padding:6px 12px;border-radius:9px;cursor:pointer;font-size:12.5px;color:var(--muted);background:var(--panel2)}
+  .atabs div.active{color:#fff;background:linear-gradient(135deg,var(--brand),var(--brand2))}
+  .apane{display:none}.apane.active{display:block}
+  .kv{display:grid;grid-template-columns:180px 1fr;gap:10px 14px;font-size:13px;align-items:center}
+  .kv .k{color:var(--muted);font-size:12px}
+  .stat{display:flex;gap:12px;flex-wrap:wrap;margin-bottom:14px}
+  .stat .box{flex:1;min-width:150px;background:var(--panel2);border:1px solid var(--line);border-radius:12px;padding:13px 15px}
+  .stat .box .n{font-size:20px;font-weight:700;color:var(--brand)}.stat .box .l{font-size:11px;color:var(--muted);margin-top:3px}
+
+  /* Modal */
+  .mask{position:fixed;inset:0;background:rgba(2,6,14,.6);backdrop-filter:blur(3px);display:none;place-items:center;z-index:60}
+  .mask.show{display:grid}
+  .modal{width:680px;max-width:94vw;max-height:86vh;overflow:auto;background:var(--panel);border:1px solid var(--line);
+    border-radius:16px;padding:20px;box-shadow:0 30px 80px rgba(0,0,0,.35)}
+  .modal h3{margin:0 0 4px;font-size:16px}
+  .modal .muted{color:var(--muted);font-size:12px;margin:0 0 14px}
+  .sect{border-top:1px solid var(--line);padding:12px 0 2px;margin-top:10px}
+  .sect .st{font-size:12px;color:var(--brand);margin-bottom:10px;font-weight:600}
+  .chips{display:flex;flex-wrap:wrap;gap:8px}
+  .chips label{display:flex;gap:6px;align-items:center;font-size:12px;background:var(--panel2);border:1px solid var(--line);
+    padding:6px 10px;border-radius:999px;cursor:pointer;color:var(--text)}
+  .mfoot{display:flex;gap:10px;justify-content:flex-end;margin-top:16px;border-top:1px solid var(--line);padding-top:14px}
+  .exlist{display:flex;flex-direction:column;gap:10px;margin-bottom:10px}
+  .excard{background:var(--panel2);border:1px solid var(--line);border-radius:11px;padding:11px}
+  .exhead{display:flex;align-items:center;gap:8px}
+  .extitle{flex:1;background:var(--panel);border:1px solid var(--line);color:var(--text);border-radius:8px;padding:6px 9px;font-size:12px;outline:none}
+  .exhead .en{display:flex;gap:4px;align-items:center;font-size:11px;color:var(--muted);white-space:nowrap}
+  .exops{display:flex;gap:9px;color:var(--muted);font-size:13px;cursor:pointer}
+  .exops span:hover{color:var(--brand)}
+  .exrow{display:grid;grid-template-columns:40px 1fr;gap:8px;align-items:start;margin-top:8px}
+  .exrow .rl{color:var(--muted);font-size:11px;padding-top:8px}
+  .exrow textarea{min-height:52px;resize:vertical;background:var(--panel);border:1px solid var(--line);color:var(--text);
+    border-radius:8px;padding:8px 10px;font-size:12px;font-family:inherit;outline:none;width:100%}
+  .exrow textarea:focus{border-color:var(--brand)}
+  .toast{position:fixed;bottom:24px;left:50%;transform:translateX(-50%);background:var(--panel2);border:1px solid var(--brand);
+    color:var(--text);padding:10px 16px;border-radius:10px;font-size:13px;opacity:0;transition:.25s;z-index:80;pointer-events:none}
+  .toast.show{opacity:1}
+
+  /* 通知 popover */
+  .pop{position:absolute;top:44px;right:16px;width:300px;background:var(--panel);border:1px solid var(--line);border-radius:12px;
+    box-shadow:0 18px 44px rgba(0,0,0,.3);padding:10px;display:none;z-index:70}
+  .pop.show{display:block}
+  .pop .nitem{padding:9px 10px;border-radius:9px;font-size:12.5px;margin-bottom:6px;background:var(--panel2)}
+  .pop .nitem b{display:block;margin-bottom:2px}
+  .pop .nitem span{color:var(--muted);font-size:11px}
+
+  /* iPhone */
+  .phone{width:330px;margin:0 auto;height:650px;border-radius:34px;border:9px solid var(--phone-border);background:var(--panel);
+    overflow:hidden;display:flex;flex-direction:column;box-shadow:0 24px 60px rgba(0,0,0,.25)}
+  .phone .notch{height:24px;background:var(--phone-notch);display:grid;place-items:center;color:var(--muted);font-size:11px}
+  .phone .p-top{display:flex;align-items:center;gap:8px;padding:9px 12px;border-bottom:1px solid var(--line);font-size:12px}
+  .p-agent{display:flex;gap:6px;align-items:center;cursor:pointer;color:var(--text);font-weight:600}
+  .phone .messages{flex:1;padding:10px;gap:9px;display:flex;flex-direction:column;overflow:auto}
+  .phone .msg{font-size:12px;max-width:90%}
+  .phone .composer{padding:8px 10px}.phone .composer input{font-size:12px;padding:8px 10px}
+  .phone .tabs{display:flex;border-top:1px solid var(--line);background:var(--panel2)}
+  .phone .tabs div{flex:1;text-align:center;padding:8px 0;font-size:11px;color:var(--muted);cursor:pointer}
+  .phone .tabs div.active{color:var(--brand)}
+  .phone .page{display:none;flex:1;min-height:0;flex-direction:column}
+  .phone .page.active{display:flex}
+  .p-list{flex:1;overflow:auto;padding:8px 10px}
+  .p-group{font-size:11px;color:var(--muted);padding:9px 6px 4px}
+  .p-conitem{background:var(--panel2);border:1px solid var(--line);border-radius:11px;padding:10px 12px;margin-bottom:7px;cursor:pointer}
+  .p-conitem:hover{border-color:var(--brand)}
+  .p-conitem .t{font-size:13px;font-weight:600}
+  .p-conitem .s{font-size:11px;color:var(--muted);margin-top:3px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .p-conitem.newcon{color:var(--muted);text-align:center}
+  .p-conitem.newcon:hover{color:var(--brand)}
+  .syncbar{display:flex;align-items:center;gap:7px;padding:7px 12px;font-size:11px;color:var(--muted);border-bottom:1px solid var(--line)}
+  .syncbar .d{width:6px;height:6px;border-radius:50%;background:var(--ok);flex:none}
+  .syncbar .act{margin-left:auto;color:var(--brand);cursor:pointer}
+  .ic.mini{width:27px;height:27px;font-size:13px}
+  .phonewrap{position:relative}
+  .sheet{position:absolute;left:0;right:0;bottom:0;top:auto;max-height:60%;background:var(--panel2);
+    border-top:1px solid var(--line);border-radius:16px 16px 0 0;display:none;overflow:auto;padding:14px;z-index:5}
+  .sheet.show{display:block}
+  .sheet .sh{display:flex;justify-content:space-between;font-size:13px;margin-bottom:10px}
+  .sheet .item{padding:10px 12px;border-radius:10px;background:var(--panel);margin-bottom:8px;font-size:12.5px;cursor:pointer;display:flex;gap:8px;align-items:center}
+  .sheet .item:hover{background:rgba(37,99,235,.12)}
+
+  /* Mac PWA */
+  .mbar{display:flex;align-items:center;gap:14px;background:var(--panel2);border:1px solid var(--line);border-bottom:none;
+    border-radius:10px 10px 0 0;padding:6px 12px;font-size:12px;color:var(--muted)}
+  .mbar .active{color:var(--text);background:rgba(37,99,235,.2);padding:2px 8px;border-radius:6px}
+  .pwa-win{border:1px solid var(--line);border-radius:0 0 12px 12px;overflow:hidden;height:520px;display:flex;flex-direction:column;background:var(--panel)}
+  .mac-body{display:flex;flex:1;min-height:0}
+  .mac-side{width:200px;border-right:1px solid var(--line);background:var(--panel2);overflow:auto;padding:4px 0}
+  .pwa-note{border:1px dashed var(--line);border-radius:12px;padding:14px 16px;margin-top:12px;color:var(--muted);font-size:12.5px;line-height:1.8}
+  .pwa-note b{color:var(--text)}
+
+  .term{background:var(--term-bg);border:1px solid var(--term-line);border-radius:12px;padding:16px;min-height:500px;color:#cfe0f5;
+    font-family:"SF Mono",ui-monospace,Menlo,Consolas,monospace;font-size:13px;line-height:1.75;overflow:auto}
+  .term .cmd{color:#7ee787}.term .prompt{color:#5b8def}.term .dim{color:#6b7f9e}.term .bar{color:#34d399}
+  @media(max-width:760px){ .app{grid-template-columns:1fr;height:auto} .navcol{flex-direction:row;overflow-x:auto} }
+</style>
+</head>
+<body>
+<header class="topbar">
+  <div class="brand"><span class="dot">◈</span> AllRoad <span class="sub">界面原型 v7（同步 + 多端会话）</span></div>
+  <nav class="device-tabs">
+    <button data-dev="web" class="active">Web</button>
+    <button data-dev="iphone">iPhone</button>
+    <button data-dev="mac">Mac·PWA</button>
+    <button data-dev="cli">CLI</button>
+  </nav>
+  <button class="iconbtn" id="btn-notify" title="通知">🔔</button>
+  <button class="iconbtn" id="btn-theme" title="切换主题">☀️</button>
+  <div class="pop" id="notify-pop">
+    <div class="nitem"><b>任务完成</b><span>「全量扫描」已完成 · 3 分钟前</span></div>
+    <div class="nitem"><b>收到邀请</b><span>alice@allroad 加入了团队 · 1 小时前</span></div>
+    <div class="nitem"><b>连接器更新</b><span>管理员启用了「团队文档」 · 昨天</span></div>
+  </div>
+  <div class="pop" id="pop-sync" style="width:290px">
+    <div class="nitem"><b>同步状态</b><span>WS 已连接 · 游标 seq 1024 · 刚刚</span></div>
+    <div class="nitem"><b>设备</b><span>web(本机) · iphone(在线) · cli(离线)</span></div>
+    <div style="display:flex;gap:8px;padding:2px">
+      <button class="btn" data-syncnow>立即同步（增量）</button>
+      <button class="btn ghost" data-syncfull>全量重同步</button>
+    </div>
+  </div>
+</header>
+
+<main>
+  <!-- ================= WEB ================= -->
+  <section id="dev-web" class="device active">
+    <p class="hint">Web：登录 → 智能体中心 → 对话 / 会话 / 技能 / 知识库 / 模型 / 设置 / 管理后台。主题可切换（右上角 ☀️/🌙）。</p>
+
+    <div id="loginwrap" class="loginwrap">
+      <div class="login">
+        <h1><span style="color:var(--brand)">◈</span> AllRoad</h1>
+        <div class="sub">条条大路，皆通你的智能体 · 邮箱密码登录</div>
+        <div class="field"><label>邮箱 <span class="req">*</span></label><input placeholder="name@example.com" id="login-email" /></div>
+        <div class="field"><label>密码 <span class="req">*</span></label><input type="password" placeholder="至少 8 位" /></div>
+        <div class="row"><label><input type="checkbox" checked /> 记住此设备</label><a style="color:var(--brand);cursor:pointer">忘记密码？</a></div>
+        <button class="btn primary full" id="btn-login">登 录</button>
+        <div class="switch">还没有账号？<a>联系管理员获取邀请</a></div>
+      </div>
+    </div>
+
+    <div id="mainapp" class="app" style="display:none">
+      <aside class="navcol">
+        <div class="navlogo"><span style="color:var(--brand)">◈</span> AllRoad</div>
+        <button class="pillbtn" data-open="modal-agent">＋ 新建智能体</button>
+        <div class="navitem" data-open="modal-search">🔎 快速搜索 <span class="kbd">⌘K</span></div>
+        <div class="navsec">我的智能体（点击展开）</div>
+        <div class="aggroup">
+          <div class="aghead open" data-toggle="grp-gen"><span>🤖 通用助手</span><span class="cnt">3</span><span class="caret">▾</span></div>
+          <div class="grp show" id="grp-gen">
+            <div class="conitem active">需求讨论（今天）</div>
+            <div class="conitem">方案评审（昨天）</div>
+            <div class="conitem">接口设计（周一）</div>
+            <div class="conitem newcon">＋ 新会话</div>
+          </div>
+        </div>
+        <div class="aggroup">
+          <div class="aghead" data-toggle="grp-review"><span>🧑‍💻 代码评审</span><span class="cnt">1</span><span class="caret">▸</span></div>
+          <div class="grp" id="grp-review">
+            <div class="conitem">application.py 评审</div>
+            <div class="conitem newcon">＋ 新会话</div>
+          </div>
+        </div>
+        <div class="aggroup">
+          <div class="aghead" data-toggle="grp-memo"><span>📝 会议纪要</span><span class="cnt">0</span><span class="caret">▸</span></div>
+          <div class="grp" id="grp-memo"><div class="conitem newcon">＋ 新会话</div></div>
+        </div>
+        <div class="spacer"></div>
+        <div class="navsec">资源</div>
+        <div class="navitem" data-view="skills">◆ 技能 Skills</div>
+        <div class="navitem" data-view="knowledge">▣ 知识库</div>
+        <div class="navitem" data-view="models">▤ 模型</div>
+        <div class="navitem" data-view="devices">⌁ 设备与同步</div>
+        <div class="navitem" data-view="settings">⚙ 个人设置</div>
+        <div class="navitem admin" data-view="admin">▦ 管理后台</div>
+      </aside>
+
+      <div class="content">
+        <!-- 智能体中心 -->
+        <div id="view-agents" class="view active">
+          <div class="viewhead"><h2>智能体</h2>
+            <input class="searchbox" id="agent-search" placeholder="搜索智能体…" />
+            <span class="sp"></span>
+            <button class="btn ghost" data-open="modal-skill">＋ 新建技能</button>
+            <button class="btn primary" data-open="modal-agent">＋ 新建智能体</button></div>
+          <div class="fchips" style="margin-bottom:12px">
+            <span class="fchip active" data-filter="all">全部</span>
+            <span class="fchip" data-filter="mine">我的</span>
+            <span class="fchip" data-filter="team">团队</span>
+            <span class="fchip" data-filter="system">系统</span>
+          </div>
+          <div class="cards" id="agent-cards">
+            <div class="card" data-agent="通用助手" data-ico="🤖" data-scope="mine">
+              <span class="star on" data-star>★</span><span class="more" data-open="modal-agent" title="编辑">⋯</span>
+              <div class="ico">🤖</div><h3>通用助手</h3><p>默认人设 · 日常问答与任务</p>
+              <div class="tags"><span class="tag">私有</span><span class="tag green">技能×2</span><span class="tag gray">GPT-4o</span></div></div>
+            <div class="card" data-agent="代码评审" data-ico="🧑‍💻" data-scope="team">
+              <span class="star" data-star>☆</span><span class="more" data-open="modal-agent">⋯</span>
+              <div class="ico">🧑‍💻</div><h3>代码评审</h3><p>严格风格 · 聚焦安全与规范</p>
+              <div class="tags"><span class="tag">团队</span><span class="tag green">技能×3</span><span class="tag gray">DeepSeek</span></div></div>
+            <div class="card" data-agent="会议纪要" data-ico="📝" data-scope="mine">
+              <span class="star" data-star>☆</span><span class="more" data-open="modal-agent">⋯</span>
+              <div class="ico">📝</div><h3>会议纪要</h3><p>转写→要点→待办 · 绑定团队文档</p>
+              <div class="tags"><span class="tag">私有</span><span class="tag green">知识库×1</span><span class="tag gray">GPT-4o</span></div></div>
+            <div class="card" data-agent="周报助手" data-ico="📊" data-scope="system">
+              <span class="star" data-star>☆</span>
+              <div class="ico">📊</div><h3>周报助手</h3><p>系统智能体 · 汇总本周工作</p>
+              <div class="tags"><span class="tag">系统</span><span class="tag green">技能×2</span><span class="tag gray">GPT-4o</span></div></div>
+            <div class="card" data-open="modal-agent"><div class="ico">＋</div><h3>新建智能体</h3><p>人设 · 示例 · 技能 · 工具 · 知识库 · 模型</p></div>
+          </div>
+        </div>
+
+        <!-- 对话 -->
+        <div id="view-chat" class="view">
+          <div class="chat">
+            <div class="chat-top">
+              <span class="agent-now"><span id="chat-agent-ico">🤖</span><span id="chat-agent-name">通用助手</span></span>
+              <select class="sel"><option>模型：GPT-4o</option><option>模型：DeepSeek</option></select>
+              <select class="sel"><option>知识库：团队文档</option><option>知识库：无</option></select>
+              <select class="sel"><option>Skill：总结助手</option><option>Skill：无</option></select>
+              <div class="right"><span class="presence"><span class="d"></span> iPhone 在线</span><div class="ic mini" id="btn-sync" title="同步状态 / 手动同步">⟳</div><span>⋯</span></div>
+            </div>
+            <div class="messages" id="web-msgs">
+              <div class="msg user">帮我总结一下 AllRoad 方案的核心要点</div>
+              <div class="msg asst"><div class="role">通用助手 · GPT-4o</div>
+                好的，核心要点：1) 中枢为唯一事实源；2) 事件驱动多端实时同步；3) 每用户自配模型；4) 知识库外接 RAGFlow。
+                <div class="sources"><span class="chip">来源 · 方案v0.5 §5</span><span class="chip">来源 · RAGFlow#doc-12</span></div>
+                <div class="acts"><span data-copy>⧉ 复制</span><span data-regen>↻ 重新生成</span><span>⤴ 引用</span></div>
+              </div>
+              <div class="toolstate"><span class="dots"><i></i><i></i><i></i></span> Agent 正在调用工具：知识库检索…</div>
+            </div>
+            <div class="composer">
+              <input id="web-input" placeholder="输入消息… （回车发送）" />
+              <div class="ic">🎤</div><div class="ic">📎</div>
+              <button class="ic send" data-send="web">发送</button>
+            </div>
+          </div>
+        </div>
+
+        <!-- 技能 -->
+        <div id="view-skills" class="view">
+          <div class="viewhead"><h2>技能 Skills</h2><span class="sp"></span>
+            <button class="btn ghost" data-open="modal-skill">＋ 新建技能</button></div>
+          <div class="cards">
+            <div class="card"><span class="more" data-open="modal-skill">⋯</span><div class="ico">Σ</div><h3>总结助手</h3><p>长文/会话 → 结构化摘要</p>
+              <div class="tags"><span class="tag">团队</span><span class="tag gray">工具×1</span></div></div>
+            <div class="card"><span class="more" data-open="modal-skill">⋯</span><div class="ico">🔍</div><h3>代码评审</h3><p>规范/安全/性能检查</p>
+              <div class="tags"><span class="tag">团队</span><span class="tag gray">工具×2</span></div></div>
+            <div class="card"><span class="more" data-open="modal-skill">⋯</span><div class="ico">📋</div><h3>会议纪要</h3><p>转写→要点→待办</p>
+              <div class="tags"><span class="tag">私有</span><span class="tag gray">知识库×1</span></div></div>
+            <div class="card" data-open="modal-skill"><div class="ico">＋</div><h3>新建技能</h3><p>提示词 + 工具 + 知识库 + 模型</p></div>
+          </div>
+        </div>
+
+        <!-- 知识库 -->
+        <div id="view-knowledge" class="view">
+          <div class="viewhead"><h2>知识库（外接）</h2><span class="sp"></span>
+            <button class="btn primary" data-open="modal-kb">＋ 添加连接器（管理员）</button></div>
+          <div class="cards">
+            <div class="card"><div class="ico">▣</div><h3>团队文档</h3><p>RAGFlow · 已启用</p>
+              <div class="tags"><span class="tag green">已连接</span><span class="tag">全员可见</span></div></div>
+            <div class="card"><div class="ico">▣</div><h3>产品手册</h3><p>RAGFlow · 已启用</p>
+              <div class="tags"><span class="tag green">已连接</span><span class="tag">指定成员</span></div></div>
+            <div class="card"><div class="ico">▢</div><h3>法规库（预留）</h3><p>endpoint 尚未配置</p>
+              <div class="tags"><span class="tag warn">未激活</span><span class="tag gray">密钥待填</span></div></div>
+          </div>
+        </div>
+
+        <!-- 模型 -->
+        <div id="view-models" class="view">
+          <div class="viewhead"><h2>模型（我的）</h2><span class="sp"></span>
+            <button class="btn primary" data-open="modal-model">＋ 添加供应商/模型</button></div>
+          <table>
+            <tr><th>供应商</th><th>模型</th><th>能力</th><th>状态</th></tr>
+            <tr><td>OpenAI 兼容</td><td>gpt-4o</td><td>chat · vision · tool</td><td><span class="tag green">启用</span></td></tr>
+            <tr><td>OpenAI 兼容</td><td>text-embedding-3</td><td>embedding</td><td><span class="tag green">启用</span></td></tr>
+            <tr><td>华为云 MaaS</td><td>deepseek-v4-flash</td><td>chat</td><td><span class="tag green">启用</span></td></tr>
+            <tr><td>Ollama</td><td>llama3</td><td>chat</td><td><span class="tag gray">未启用</span></td></tr>
+          </table>
+          <div class="sect" style="border-top:1px solid var(--line);margin-top:18px;padding-top:14px">
+            <div class="st">功能绑定（不同用途用不同模型，可设 fallback）</div>
+            <table>
+              <tr><th>用途</th><th>主模型</th><th>Fallback</th></tr>
+              <tr><td>主对话</td><td>gpt-4o</td><td>deepseek-v4-flash</td></tr>
+              <tr><td>标题/摘要</td><td>deepseek-v4-flash</td><td>—</td></tr>
+              <tr><td>记忆抽取</td><td>deepseek-v4-flash</td><td>—</td></tr>
+              <tr><td>Embedding</td><td>text-embedding-3</td><td>—</td></tr>
+            </table>
+          </div>
+        </div>
+
+        <!-- 设备 -->
+        <div id="view-devices" class="view">
+          <div class="viewhead"><h2>设备与同步</h2><span class="sp"></span>
+            <button class="btn primary" data-syncnow>⟳ 立即同步（增量）</button>
+            <button class="btn" data-syncfull>全量重同步</button></div>
+          <p class="hint" style="margin:0 0 12px">同步自动进行（事件流 + 断线游标回放）；手动按钮用于弱网兜底与状态确认。</p>
+          <table>
+            <tr><th>设备</th><th>平台</th><th>最近在线</th><th>状态</th><th>操作</th></tr>
+            <tr><td>heziyun 的 MacBook</td><td>web(PWA)</td><td>刚刚</td><td><span class="tag green">在线</span></td><td>—</td></tr>
+            <tr><td>iPhone 15</td><td>ios</td><td>刚刚</td><td><span class="tag green">在线</span></td><td>—</td></tr>
+            <tr><td>cli@server</td><td>cli</td><td>2 小时前</td><td><span class="tag gray">离线</span></td><td><button class="btn ghost" data-save="已远程登出（演示）">远程登出</button></td></tr>
+          </table>
+          <p class="hint" style="margin-top:12px">同一账号：会话/记忆实时同步，任意一端可接力；可随时吊销设备。</p>
+        </div>
+
+        <!-- 个人设置 -->
+        <div id="view-settings" class="view">
+          <div class="viewhead"><h2>个人设置</h2></div>
+          <div class="kv">
+            <div class="k">账户</div><div>admin@allroad · 管理员</div>
+            <div class="k">修改密码</div><div><button class="btn" data-save="已发送重置邮件（演示）">发送重置邮件</button></div>
+            <div class="k">主题</div><div><select class="sel" id="theme-select"><option value="dark">深色</option><option value="light">浅色</option></select></div>
+            <div class="k">通知</div><div><label><input type="checkbox" checked /> 任务完成</label> &nbsp; <label><input type="checkbox" checked /> 被邀请/加入</label></div>
+            <div class="k">数据</div><div><button class="btn" data-save="已导出（演示）">导出我的数据</button> &nbsp; <button class="btn danger" data-save="已提交删除请求（演示）">删除我的数据</button></div>
+          </div>
+        </div>
+
+        <!-- 管理后台 -->
+        <div id="view-admin" class="view">
+          <div class="viewhead"><h2>管理后台（admin）</h2><span class="sp"></span>
+            <button class="btn primary" data-open="modal-invite">＋ 邀请成员</button></div>
+          <div class="atabs">
+            <div class="active" data-pane="p-members">成员</div>
+            <div data-pane="p-sysagents">系统智能体</div>
+            <div data-pane="p-syskills">系统 Skill</div>
+            <div data-pane="p-connectors">知识库连接器</div>
+            <div data-pane="p-audit">审计日志</div>
+            <div data-pane="p-cost">用量与成本</div>
+            <div data-pane="p-settings">平台设置</div>
+          </div>
+          <div id="p-members" class="apane active">
+            <table>
+              <tr><th>成员</th><th>角色</th><th>状态</th><th>操作</th></tr>
+              <tr><td>admin@allroad</td><td>管理员</td><td><span class="tag green">活跃</span></td><td>—</td></tr>
+              <tr><td>alice@allroad</td><td>成员</td><td><span class="tag green">活跃</span></td><td><button class="btn ghost">禁用</button></td></tr>
+              <tr><td>bob@allroad</td><td>成员</td><td><span class="tag warn">已禁用</span></td><td><button class="btn ghost">启用</button></td></tr>
+            </table>
+          </div>
+          <div id="p-sysagents" class="apane">
+            <table>
+              <tr><th>系统智能体</th><th>状态</th><th>使用人数</th><th>操作</th></tr>
+              <tr><td>📊 周报助手</td><td><span class="tag green">已发布</span></td><td>12</td><td><button class="btn ghost">下线</button></td></tr>
+              <tr><td>🧑‍💻 代码评审（系统版）</td><td><span class="tag green">已发布</span></td><td>28</td><td><button class="btn ghost">下线</button></td></tr>
+              <tr><td>📝 会议纪要（草稿）</td><td><span class="tag gray">草稿</span></td><td>—</td><td><button class="btn ghost">发布</button></td></tr>
+            </table>
+            <p class="hint" style="margin-top:10px">系统智能体由管理员维护，全员可用；成员自建的不受影响。</p>
+          </div>
+          <div id="p-syskills" class="apane">
+            <table>
+              <tr><th>系统 Skill</th><th>状态</th><th>使用人数</th><th>操作</th></tr>
+              <tr><td>Σ 总结助手</td><td><span class="tag green">已发布</span></td><td>41</td><td><button class="btn ghost">下线</button></td></tr>
+              <tr><td>🔍 代码评审</td><td><span class="tag green">已发布</span></td><td>23</td><td><button class="btn ghost">下线</button></td></tr>
+              <tr><td>📋 会议纪要</td><td><span class="tag gray">草稿</span></td><td>—</td><td><button class="btn ghost">发布</button></td></tr>
+            </table>
+            <p class="hint" style="margin-top:10px">系统 Skill 是管理员维护的模板，成员可选用或在此基础上自建。</p>
+          </div>
+          <div id="p-connectors" class="apane">
+            <table>
+              <tr><th>连接器</th><th>类型</th><th>状态</th><th>操作</th></tr>
+              <tr><td>团队文档</td><td>RAGFlow</td><td><span class="tag green">已启用</span></td><td><button class="btn ghost">编辑</button> <button class="btn ghost">测试</button></td></tr>
+              <tr><td>法规库</td><td>RAGFlow</td><td><span class="tag warn">未配置（预留）</span></td><td><button class="btn ghost">配置</button></td></tr>
+            </table>
+          </div>
+          <div id="p-audit" class="apane">
+            <table>
+              <tr><th>时间</th><th>操作者</th><th>动作</th><th>目标</th></tr>
+              <tr><td>今天 10:12</td><td>admin</td><td>connector.update</td><td>团队文档</td></tr>
+              <tr><td>今天 09:40</td><td>admin</td><td>user.invite</td><td>alice@allroad</td></tr>
+              <tr><td>昨天 18:03</td><td>admin</td><td>agent.publish</td><td>代码评审（系统版）</td></tr>
+            </table>
+          </div>
+          <div id="p-cost" class="apane">
+            <div class="stat">
+              <div class="box"><div class="n">128</div><div class="l">今日请求</div></div>
+              <div class="box"><div class="n">193k</div><div class="l">今日 tokens（入+出）</div></div>
+              <div class="box"><div class="n">¥3.27</div><div class="l">今日成本（估）</div></div>
+              <div class="box"><div class="n">2</div><div class="l">在线设备</div></div>
+            </div>
+            <table>
+              <tr><th>用户</th><th>今日请求</th><th>tokens（入/出）</th><th>成本（估）</th></tr>
+              <tr><td>admin</td><td>86</td><td>132k / 45k</td><td>¥2.31</td></tr>
+              <tr><td>alice</td><td>42</td><td>61k / 20k</td><td>¥0.96</td></tr>
+            </table>
+          </div>
+          <div id="p-settings" class="apane">
+            <div class="kv">
+              <div class="k">注册方式</div><div><select class="sel"><option>仅邀请制</option><option>开放注册</option></select></div>
+              <div class="k">默认智能体</div><div><select class="sel"><option>通用助手</option><option>代码评审</option></select></div>
+              <div class="k">上传大小上限</div><div><input class="searchbox" style="width:120px" value="20 MB" /></div>
+              <div class="k">会话/事件保留期</div><div><select class="sel"><option>90 天</option><option>30 天</option><option>永久</option></select></div>
+              <div class="k">站内通知</div><div><label><input type="checkbox" checked /> 任务完成</label> &nbsp; <label><input type="checkbox" checked /> 连接器/系统智能体变更</label></div>
+              <div class="k">数据合规</div><div><button class="btn" data-save="已导出全站数据（演示）">导出全站数据</button></div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ================= iPhone ================= -->
+  <section id="dev-iphone" class="device">
+    <p class="hint">iPhone：会话同步；点顶部智能体名切换（底部面板）；标签栏 会话/智能体/设置。</p>
+    <div class="phonewrap">
+      <div class="phone">
+        <div class="notch">9:41</div>
+        <!-- 会话列表页（新增：会话历史浏览 + 新建 + 同步状态） -->
+        <div class="page active" id="ip-page-list">
+          <div class="p-top"><b>会话</b>
+            <div class="ic mini" data-syncnow title="手动同步">⟳</div>
+            <div class="ic mini" data-open="modal-agent" title="新会话（选智能体）" style="margin-left:auto">＋</div></div>
+          <div class="syncbar"><span class="d"></span>已同步 · 刚刚 · 3 端在线（web/iphone/cli）<span class="act" data-syncnow>刷新</span></div>
+          <div class="p-list">
+            <div class="p-group">🤖 通用助手</div>
+            <div class="p-conitem" data-go-chat><div class="t">需求讨论</div><div class="s">你：帮我总结方案要点… · 今天</div></div>
+            <div class="p-conitem" data-go-chat><div class="t">方案评审</div><div class="s">昨天 · 12 条消息</div></div>
+            <div class="p-conitem" data-go-chat><div class="t">接口设计</div><div class="s">周一 · 8 条消息</div></div>
+            <div class="p-group">🧑‍💻 代码评审</div>
+            <div class="p-conitem" data-go-chat><div class="t">application.py 评审</div><div class="s">昨天 · 5 条消息</div></div>
+            <div class="p-group">📝 会议纪要</div>
+            <div class="p-conitem newcon" data-open="modal-agent">＋ 新会话（选择智能体）</div>
+          </div>
+        </div>
+        <!-- 对话页 -->
+        <div class="page" id="ip-page-chat">
+          <div class="p-top"><span id="ip-back" style="cursor:pointer">‹</span>
+            <span class="p-agent" id="ip-agent-toggle"><span id="ip-agent-ico">🤖</span><span id="ip-agent-name">通用助手</span><span style="color:var(--muted)">▾</span></span>
+            <span style="margin-left:auto;color:var(--muted)">模型 ▾</span></div>
+          <div class="messages" id="iphone-msgs">
+            <div class="msg user">帮我看下这段方案的问题</div>
+            <div class="msg asst"><div class="role">通用助手</div>主要风险在 RLS 未设置用户上下文会越权，建议统一中间件注入。
+              <div class="sources"><span class="chip">来源 · 方案 §13</span></div></div>
+          </div>
+          <div class="composer"><input id="iphone-input" placeholder="输入消息…" /><button class="ic send" data-send="iphone">▶</button></div>
+        </div>
+        <div class="tabs"><div class="active" data-ip-list>会话</div><div data-sheet>智能体</div><div>设置</div></div>
+        <div id="ip-sheet" class="sheet">
+          <div class="sh"><b>选择智能体</b><span style="cursor:pointer;color:var(--muted)" data-sheet>关闭</span></div>
+          <div class="item" data-pick="通用助手" data-pick-ico="🤖">🤖 通用助手 <span style="color:var(--muted);font-size:11px">技能×2</span></div>
+          <div class="item" data-pick="代码评审" data-pick-ico="🧑‍💻">🧑‍💻 代码评审 <span style="color:var(--muted);font-size:11px">技能×3</span></div>
+          <div class="item" data-pick="会议纪要" data-pick-ico="📝">📝 会议纪要 <span style="color:var(--muted);font-size:11px">知识库×1</span></div>
+          <div class="item" data-open="modal-agent" style="color:var(--brand)">＋ 新建智能体</div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ================= Mac PWA ================= -->
+  <section id="dev-mac" class="device">
+    <p class="hint">已定案：Mac 不做原生 App，用 <b>Web / PWA</b> 覆盖（程序坞、独立窗口、通知）；将来如需菜单栏再做极轻小工具。</p>
+    <div class="mbar"><span>🍎</span><span class="active">◈ AllRoad（PWA 独立窗口）</span><span style="margin-left:auto">从浏览器「安装为应用」</span></div>
+    <div class="pwa-win">
+      <div class="chat-top"><span class="agent-now">🤖 通用助手</span>
+        <select class="sel"><option>智能体：通用助手</option><option>智能体：代码评审</option></select>
+        <select class="sel"><option>模型：GPT-4o</option></select>
+        <div class="right"><span class="presence"><span class="d"></span> 已同步（iPhone 在线）</span><div class="ic mini" data-syncnow title="手动同步">⟳</div></div></div>
+      <div class="mac-body">
+        <aside class="mac-side">
+          <div class="navsec" style="padding-top:10px">我的智能体（点击展开）</div>
+          <div class="aggroup">
+            <div class="aghead open" data-toggle="mgrp-gen"><span>🤖 通用助手</span><span class="cnt">3</span><span class="caret">▾</span></div>
+            <div class="grp show" id="mgrp-gen">
+              <div class="conitem active">需求讨论（今天）</div>
+              <div class="conitem">方案评审（昨天）</div>
+              <div class="conitem">接口设计（周一）</div>
+              <div class="conitem newcon">＋ 新会话</div>
+            </div>
+          </div>
+          <div class="aggroup">
+            <div class="aghead" data-toggle="mgrp-review"><span>🧑‍💻 代码评审</span><span class="cnt">1</span><span class="caret">▸</span></div>
+            <div class="grp" id="mgrp-review">
+              <div class="conitem">application.py 评审</div>
+              <div class="conitem newcon">＋ 新会话</div>
+            </div>
+          </div>
+        </aside>
+        <div style="flex:1;display:flex;flex-direction:column;min-width:0">
+          <div class="messages" id="mac-msgs">
+            <div class="msg user">把方案要点整理成清单</div>
+            <div class="msg asst"><div class="role">通用助手</div>已整理 6 条要点，可复制或导出 Markdown。</div>
+          </div>
+          <div class="composer"><input id="mac-input" placeholder="输入消息… （可拖拽文件）" /><button class="ic send" data-send="mac">发送</button></div>
+        </div>
+      </div>
+    </div>
+    <div class="pwa-note">
+      <b>为什么砍 Mac 原生：</b>Web 已覆盖 Mac 约 95% 场景；原生独有仅「菜单栏常驻/全局快捷键」，可日后单独做极轻小工具，不必维护整套 SwiftUI 桌面端。<br/>
+      <b>PWA 能获得：</b>程序坞图标、独立窗口、离线缓存、系统通知。<br/><b>保留：</b>iPhone 原生 App（M5 仅 iOS）。
+    </div>
+  </section>
+
+  <!-- ================= CLI ================= -->
+  <section id="dev-cli" class="device">
+    <p class="hint">CLI：命令与 Web 对齐（agent/skill/kb/model/task）；管道与长任务。</p>
+    <div class="term">
+<span class="prompt">$</span> <span class="cmd">allroad login</span>
+登录成功（cli@server · web 在线 · iphone 在线）
+<br/>
+<span class="prompt">$</span> <span class="cmd">allroad agent list</span>
+可用智能体：通用助手、代码评审、会议纪要
+<br/>
+<span class="prompt">$</span> <span class="cmd">allroad agent use 代码评审</span>
+已切换智能体：代码评审（技能×3 · DeepSeek）
+<br/>
+<span class="prompt">$</span> <span class="cmd">allroad agent create --name 周报助手 --skill 总结 --model gpt-4o</span>
+智能体「周报助手」已创建（私有）
+<br/>
+<span class="prompt">$</span> <span class="cmd">allroad chat</span>
+<span class="prompt">代码评审&gt;</span> 帮我评审 application.py
+<span class="dim">⠋ Agent 思考中…</span>
+代码评审：发现 3 处问题：1) SQL 拼接风险；2) 未做输入校验；3) 缺少异常处理。
+<span class="dim">  [来源] 规范手册 · [来源] 代码库</span>
+<br/>
+<span class="prompt">代码评审&gt;</span> <span class="cmd">/task new 全量扫描 --watch</span>
+<span class="bar">[███████████░░░░] 70%</span> <span class="dim">正在处理…（Web/iPhone 端实时同步进度）</span>
+<br/>
+<span class="prompt">代码评审&gt;</span> <span class="cmd">/sync pull</span>
+增量拉取完成（新增 2 条 · 游标 seq 1024 → 1041）
+<br/>
+<span class="prompt">代码评审&gt;</span> <span class="cmd">/sync status</span>
+设备：web(在线)  iphone(在线)  mac(离线)
+    </div>
+  </section>
+</main>
+
+<!-- ============ 弹窗：智能体（补：示例对话 / 工具白名单） ============ -->
+<div id="modal-agent" class="mask">
+  <div class="modal">
+    <h3>新建 / 编辑智能体</h3><p class="muted">单页分区（* 必填）：基本 · 人设 · 示例对话 · 工具白名单 · 技能 · 知识库 · 模型 · 可见性</p>
+    <div class="sect" style="border-top:none;margin-top:0;padding-top:0"><div class="st">基本</div>
+      <div class="row2"><div class="field"><label>名称 <span class="req">*</span></label><input placeholder="如：代码评审助手" /></div>
+        <div class="field"><label>图标</label><input placeholder="emoji 或 上传图片，如 🧑‍💻" /></div></div>
+      <div class="field"><label>简介</label><input placeholder="一句话说明用途" /></div>
+    </div>
+    <div class="sect"><div class="st">人设</div>
+      <div class="field"><label>系统提示词（角色设定）<span class="req">*</span></label><textarea placeholder="你是一名严格的代码评审专家，聚焦安全、规范与性能…"></textarea></div>
+      <div class="row2"><div class="field"><label>语气</label><select><option>专业</option><option>友好</option><option>简洁</option></select></div>
+        <div class="field"><label>开场白</label><input placeholder="你好，我是…" /></div></div>
+    </div>
+    <div class="sect"><div class="st">示例对话（few-shot · 结构化，可选）</div>
+      <div class="exlist" id="agent-exlist">
+        <div class="excard">
+          <div class="exhead">
+            <input class="extitle" placeholder="场景名称（可选），如：代码审查" />
+            <label class="en"><input type="checkbox" checked /> 启用</label>
+            <span class="exops"><span data-exup title="上移">↑</span><span data-exdown title="下移">↓</span><span data-exdel title="删除">✕</span></span>
+          </div>
+          <div class="exrow"><span class="rl">用户</span><textarea placeholder="示例提问…"></textarea></div>
+          <div class="exrow"><span class="rl">助手</span><textarea placeholder="期望回答…"></textarea></div>
+        </div>
+        <div class="excard">
+          <div class="exhead">
+            <input class="extitle" placeholder="场景名称（可选）" />
+            <label class="en"><input type="checkbox" /> 启用</label>
+            <span class="exops"><span data-exup title="上移">↑</span><span data-exdown title="下移">↓</span><span data-exdel title="删除">✕</span></span>
+          </div>
+          <div class="exrow"><span class="rl">用户</span><textarea placeholder="示例提问…"></textarea></div>
+          <div class="exrow"><span class="rl">助手</span><textarea placeholder="期望回答…"></textarea></div>
+        </div>
+      </div>
+      <button class="btn ghost" id="agent-ex-add" style="font-size:11px">＋ 添加示例</button>
+      <p class="hint" style="margin-top:8px">每个示例是一组「用户 → 助手」；可调整顺序、启用/禁用、单独删除。</p>
+    </div>
+    <div class="sect"><div class="st">工具白名单（允许该智能体调用的工具，可多选）</div>
+      <div class="chips">
+        <label><input type="checkbox" checked /> 联网搜索</label>
+        <label><input type="checkbox" /> 代码执行（沙箱）</label>
+        <label><input type="checkbox" checked /> 知识库检索</label>
+        <label><input type="checkbox" /> HTTP 请求</label>
+        <label><input type="checkbox" /> 文件读写</label>
+        <label><input type="checkbox" /> MCP 外部工具</label>
+      </div>
+      <p class="hint" style="margin-top:8px">未勾选的工具，该智能体运行时一律不可调用（权限最小化）。</p>
+    </div>
+    <div class="sect"><div class="st">技能（可多选，独立资源）</div>
+      <div class="chips"><label><input type="checkbox" /> 总结助手</label><label><input type="checkbox" /> 代码评审</label>
+        <label><input type="checkbox" /> 会议纪要</label><label style="color:var(--brand)">＋ 新建技能</label></div>
+    </div>
+    <div class="sect"><div class="st">知识库（管理员开放的）</div>
+      <div class="chips"><label><input type="checkbox" /> 团队文档</label><label><input type="checkbox" /> 产品手册</label>
+        <label style="opacity:.55"><input type="checkbox" disabled /> 法规库（未激活）</label></div>
+    </div>
+    <div class="sect"><div class="st">模型与参数</div>
+      <div class="row2"><div class="field"><label>默认模型</label><select><option>gpt-4o</option><option>deepseek-v4-flash</option></select></div>
+        <div class="field"><label>温度</label><input type="range" min="0" max="2" value="0.7" /></div></div>
+      <div class="row2"><div class="field"><label>上下文长度</label><input placeholder="如 32k" /></div>
+        <div class="field"><label>是否流式</label><select><option>是</option><option>否</option></select></div></div>
+    </div>
+    <div class="sect"><div class="st">可见性</div>
+      <div class="chips"><label><input type="radio" name="vis" checked /> 私有</label><label><input type="radio" name="vis" /> 团队共享</label>
+        <label style="opacity:.55"><input type="radio" name="vis" disabled /> 系统智能体（仅管理员）</label></div>
+    </div>
+    <div class="mfoot">
+      <button class="btn danger" data-save="已删除（演示）" style="margin-right:auto">删除</button>
+      <button class="btn ghost" data-close>取消</button><button class="btn primary" data-save="智能体已保存">保存</button></div>
+  </div>
+</div>
+
+<!-- ============ 弹窗：技能 ============ -->
+<div id="modal-skill" class="mask">
+  <div class="modal">
+    <h3>新建 / 编辑技能（Skill）</h3><p class="muted">独立资源，可被多个智能体选择复用。</p>
+    <div class="field"><label>名称 <span class="req">*</span></label><input placeholder="如：周报生成" /></div>
+    <div class="field"><label>说明</label><input placeholder="一句话说明能力" /></div>
+    <div class="field"><label>系统提示词 <span class="req">*</span></label><textarea placeholder="该技能被调用时的指令…"></textarea></div>
+    <div class="sect"><div class="st">绑定工具 / 示例</div>
+      <div class="chips"><label><input type="checkbox" /> 联网搜索</label><label><input type="checkbox" /> 代码执行</label>
+        <label><input type="checkbox" /> 知识库检索</label><label><input type="checkbox" /> MCP 外部工具</label></div>
+      <div class="exlist" id="skill-exlist" style="margin-top:10px">
+        <div class="excard">
+          <div class="exhead">
+            <input class="extitle" placeholder="场景名称（可选）" />
+            <label class="en"><input type="checkbox" checked /> 启用</label>
+            <span class="exops"><span data-exup title="上移">↑</span><span data-exdown title="下移">↓</span><span data-exdel title="删除">✕</span></span>
+          </div>
+          <div class="exrow"><span class="rl">用户</span><textarea placeholder="示例提问…"></textarea></div>
+          <div class="exrow"><span class="rl">助手</span><textarea placeholder="期望回答…"></textarea></div>
+        </div>
+      </div>
+      <button class="btn ghost" id="skill-ex-add" style="font-size:11px">＋ 添加示例</button>
+    </div>
+    <div class="sect"><div class="st">绑定知识库 / 模型 / 可见性</div>
+      <div class="row2"><div class="field"><label>知识库</label><select><option>无</option><option>团队文档</option></select></div>
+        <div class="field"><label>模型</label><select><option>继承智能体</option><option>gpt-4o</option></select></div></div>
+      <div class="field"><label>可见性</label><select><option>私有</option><option>团队共享</option></select></div>
+    </div>
+    <div class="mfoot"><button class="btn ghost" data-close>取消</button><button class="btn primary" data-save="技能已保存">保存</button></div>
+  </div>
+</div>
+
+<!-- ============ 弹窗：知识库连接器 ============ -->
+<div id="modal-kb" class="mask">
+  <div class="modal">
+    <h3>添加知识库连接器（管理员）</h3><p class="muted">外接 RAGFlow；密钥加密存储、不回显；endpoint 可留空预留。</p>
+    <div class="row2"><div class="field"><label>类型</label><select><option>RAGFlow</option><option>Dify</option><option>FastGPT</option></select></div>
+      <div class="field"><label>名称 <span class="req">*</span></label><input placeholder="如：团队文档" /></div></div>
+    <div class="field"><label>Endpoint</label><input placeholder="https://ragflow.example.com（留空=预留）" /></div>
+    <div class="field"><label>API Key</label><input type="password" placeholder="加密存储，不回显" /></div>
+    <div class="row2"><div class="field"><label>可见性</label><select><option>全员</option><option>指定成员</option></select></div>
+      <div class="field"><label>启用</label><select><option>否（未配置/预留）</option><option>是</option></select></div></div>
+    <div class="mfoot"><button class="btn ghost" data-close>取消</button>
+      <button class="btn" data-save="连通性正常（84ms）">测试连通</button>
+      <button class="btn primary" data-save="连接器已保存">保存</button></div>
+  </div>
+</div>
+
+<!-- ============ 弹窗：供应商/模型 ============ -->
+<div id="modal-model" class="mask">
+  <div class="modal">
+    <h3>添加模型供应商 / 模型</h3><p class="muted">每用户自配；支持 OpenAI 兼容 / 华为云 MaaS / Ollama。</p>
+    <div class="sect" style="border-top:none;margin-top:0;padding-top:0"><div class="st">供应商</div>
+      <div class="row2"><div class="field"><label>类型</label><select><option>OpenAI 兼容</option><option>华为云 MaaS</option><option>Ollama</option></select></div>
+        <div class="field"><label>Base URL <span class="req">*</span></label><input placeholder="https://api.example.com/v1" /></div></div>
+      <div class="field"><label>API Key</label><input type="password" placeholder="加密存储，不回显" /></div>
+    </div>
+    <div class="sect"><div class="st">模型</div>
+      <div class="row2"><div class="field"><label>模型名 <span class="req">*</span></label><input placeholder="如 gpt-4o" /></div>
+        <div class="field"><label>上下文长度</label><input placeholder="128k" /></div></div>
+      <div class="field"><label>能力标签</label>
+        <div class="chips"><label><input type="checkbox" /> chat</label><label><input type="checkbox" /> embedding</label>
+          <label><input type="checkbox" /> vision</label><label><input type="checkbox" /> tool</label></div></div>
+    </div>
+    <div class="mfoot"><button class="btn ghost" data-close>取消</button>
+      <button class="btn" data-save="连通性正常">测试</button>
+      <button class="btn primary" data-save="模型已保存">保存</button></div>
+  </div>
+</div>
+
+<!-- ============ 弹窗：邀请成员 ============ -->
+<div id="modal-invite" class="mask">
+  <div class="modal" style="width:480px">
+    <h3>邀请成员</h3><p class="muted">邀请链接一次性有效，过期自动作废。</p>
+    <div class="field"><label>邮箱 <span class="req">*</span></label><input placeholder="name@example.com" /></div>
+    <div class="field"><label>角色</label><select><option>成员</option><option>管理员</option></select></div>
+    <div class="mfoot"><button class="btn ghost" data-close>取消</button><button class="btn primary" data-save="邀请已发送">发送邀请</button></div>
+  </div>
+</div>
+
+<!-- ============ 弹窗：快速搜索（⌘K） ============ -->
+<div id="modal-search" class="mask">
+  <div class="modal" style="width:520px">
+    <h3>快速搜索</h3><p class="muted">搜索智能体 / 会话 / 技能（⌘K 唤起）</p>
+    <div class="field"><input placeholder="输入关键词…" id="search-input" autofocus /></div>
+    <div class="exlist">
+      <div class="exrow"><span style="color:var(--muted)">智能体</span><div>🤖 通用助手 · 🧑‍💻 代码评审</div></div>
+      <div class="exrow"><span style="color:var(--muted)">会话</span><div>需求讨论 · 方案评审 · 接口设计</div></div>
+      <div class="exrow"><span style="color:var(--muted)">技能</span><div>Σ 总结助手 · 🔍 代码评审</div></div>
+    </div>
+    <div class="mfoot"><button class="btn ghost" data-close>关闭</button></div>
+  </div>
+</div>
+
+<div id="toast" class="toast"></div>
+
+<script>
+  // 设备切换
+  const devTabs = document.querySelectorAll('.device-tabs button');
+  devTabs.forEach(b => b.addEventListener('click', () => {
+    devTabs.forEach(x => x.classList.remove('active')); b.classList.add('active');
+    document.querySelectorAll('.device').forEach(d => d.classList.remove('active'));
+    document.getElementById('dev-' + b.dataset.dev).classList.add('active');
+  }));
+
+  // 主题切换
+  const themeBtn = document.getElementById('btn-theme');
+  function applyTheme(t){ document.body.dataset.theme = t; themeBtn.textContent = t === 'light' ? '🌙' : '☀️';
+    const sel = document.getElementById('theme-select'); if (sel) sel.value = t;
+    try { localStorage.setItem('allroad-theme', t); } catch(e){} }
+  try { const saved = localStorage.getItem('allroad-theme'); if (saved) applyTheme(saved); } catch(e){}
+  themeBtn.addEventListener('click', () => applyTheme(document.body.dataset.theme === 'light' ? 'dark' : 'light'));
+  document.getElementById('theme-select').addEventListener('change', e => applyTheme(e.target.value));
+
+  // 通知
+  const notifyPop = document.getElementById('notify-pop');
+  document.getElementById('btn-notify').addEventListener('click', e => { e.stopPropagation(); notifyPop.classList.toggle('show'); });
+  document.addEventListener('click', e => { if (!notifyPop.contains(e.target)) notifyPop.classList.remove('show'); });
+
+  // 登录
+  document.getElementById('btn-login').addEventListener('click', () => {
+    document.getElementById('loginwrap').style.display = 'none';
+    document.getElementById('mainapp').style.display = 'grid';
+    showToast('登录成功 · 已进入工作区');
+  });
+
+  // 侧栏视图
+  const navItems = document.querySelectorAll('.navitem[data-view]');
+  navItems.forEach(n => n.addEventListener('click', () => {
+    navItems.forEach(x => x.classList.remove('active')); n.classList.add('active');
+    document.querySelectorAll('#dev-web .view').forEach(v => v.classList.remove('active'));
+    const v = document.getElementById('view-' + n.dataset.view); if (v) v.classList.add('active');
+  }));
+  document.querySelectorAll('.conitem').forEach(c => c.addEventListener('click', () => {
+    document.querySelectorAll('.conitem').forEach(x => x.classList.remove('active')); c.classList.add('active');
+    navItems.forEach(x => x.classList.remove('active'));
+    document.querySelector('.navitem[data-view="chat"]').classList.add('active');
+    document.querySelectorAll('#dev-web .view').forEach(v => v.classList.remove('active'));
+    document.getElementById('view-chat').classList.add('active');
+  }));
+
+  // 智能体分组展开
+  document.querySelectorAll('.aghead[data-toggle]').forEach(h => h.addEventListener('click', () => {
+    const grp = document.getElementById(h.dataset.toggle);
+    const open = grp.classList.toggle('show');
+    h.classList.toggle('open', open);
+    h.querySelector('.caret').textContent = open ? '▾' : '▸';
+  }));
+  const agentGrpMap = {'通用助手':'grp-gen','代码评审':'grp-review','会议纪要':'grp-memo'};
+  function expandGroup(gid){ const g = document.getElementById(gid); const h = document.querySelector('.aghead[data-toggle="'+gid+'"]');
+    if (g && h){ g.classList.add('show'); h.classList.add('open'); h.querySelector('.caret').textContent = '▾'; } }
+
+  // 智能体搜索/筛选/收藏
+  const cardsWrap = document.getElementById('agent-cards');
+  const searchInput = document.getElementById('agent-search');
+  let scopeFilter = 'all';
+  function applyAgentFilter(){
+    const q = searchInput.value.trim().toLowerCase();
+    cardsWrap.querySelectorAll('.card').forEach(c => {
+      const name = (c.dataset.agent || '').toLowerCase();
+      const scope = c.dataset.scope || 'new';
+      const hitQ = !q || name.includes(q);
+      const hitScope = scopeFilter === 'all' || scope === scopeFilter;
+      c.style.display = (hitQ && hitScope) ? '' : 'none';
+    });
+  }
+  searchInput.addEventListener('input', applyAgentFilter);
+  document.querySelectorAll('.fchip[data-filter]').forEach(f => f.addEventListener('click', () => {
+    document.querySelectorAll('.fchip[data-filter]').forEach(x => x.classList.remove('active')); f.classList.add('active');
+    scopeFilter = f.dataset.filter; applyAgentFilter();
+  }));
+  document.querySelectorAll('[data-star]').forEach(s => s.addEventListener('click', e => {
+    e.stopPropagation(); const on = s.classList.toggle('on'); s.textContent = on ? '★' : '☆';
+  }));
+
+  // 管理后台 tabs
+  document.querySelectorAll('.atabs div[data-pane]').forEach(t => t.addEventListener('click', () => {
+    document.querySelectorAll('.atabs div').forEach(x => x.classList.remove('active')); t.classList.add('active');
+    document.querySelectorAll('.apane').forEach(p => p.classList.remove('active'));
+    document.getElementById(t.dataset.pane).classList.add('active');
+  }));
+
+  // 弹窗
+  document.querySelectorAll('[data-open]').forEach(el => el.addEventListener('click', e => {
+    e.stopPropagation(); const m = document.getElementById(el.dataset.open); if (m) m.classList.add('show');
+  }));
+  document.querySelectorAll('[data-close]').forEach(b => b.addEventListener('click', () => b.closest('.mask').classList.remove('show')));
+  document.querySelectorAll('.mask').forEach(m => m.addEventListener('click', e => { if (e.target === m) m.classList.remove('show'); }));
+  document.addEventListener('keydown', e => {
+    if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') { e.preventDefault(); document.getElementById('modal-search').classList.add('show'); }
+    if (e.key === 'Escape') document.querySelectorAll('.mask.show').forEach(m => m.classList.remove('show'));
+  });
+
+  // toast
+  const toast = document.getElementById('toast');
+  function showToast(msg){ toast.textContent = msg; toast.classList.add('show'); setTimeout(()=>toast.classList.remove('show'),1600); }
+  document.querySelectorAll('[data-save]').forEach(b => b.addEventListener('click', () => {
+    b.closest('.mask').classList.remove('show'); showToast(b.dataset.save);
+  }));
+  // 消息操作
+  document.querySelectorAll('#web-msgs [data-copy]').forEach(s => s.addEventListener('click', () => showToast('已复制')));
+  document.querySelectorAll('#web-msgs [data-regen]').forEach(s => s.addEventListener('click', () => showToast('重新生成中…')));
+
+  // 智能体卡片 → 对话
+  document.querySelectorAll('.card[data-agent]').forEach(c => c.addEventListener('click', () => {
+    document.getElementById('chat-agent-name').textContent = c.dataset.agent;
+    document.getElementById('chat-agent-ico').textContent = c.dataset.ico || '🤖';
+    const gid = agentGrpMap[c.dataset.agent]; if (gid) expandGroup(gid);
+    document.querySelectorAll('.navitem[data-view]').forEach(x => x.classList.remove('active'));
+    document.querySelector('.navitem[data-view="chat"]').classList.add('active');
+    document.querySelectorAll('#dev-web .view').forEach(v => v.classList.remove('active'));
+    document.getElementById('view-chat').classList.add('active');
+  }));
+
+  // 手动同步（全端）：Web/Mac ⟳、iPhone 刷新、CLI /sync pull 同一后端能力
+  const popSync = document.getElementById('pop-sync');
+  const btnSync = document.getElementById('btn-sync');
+  if (popSync && btnSync){
+    btnSync.addEventListener('click', e => { e.stopPropagation(); popSync.classList.toggle('show'); });
+    document.addEventListener('click', e => { if (!popSync.contains(e.target)) popSync.classList.remove('show'); });
+  }
+  document.querySelectorAll('[data-syncnow]').forEach(b => b.addEventListener('click', () => {
+    if (popSync) popSync.classList.remove('show');
+    showToast('已同步 · 增量 2 条（游标 1024 → 1041）');
+  }));
+  document.querySelectorAll('[data-syncfull]').forEach(b => b.addEventListener('click', () => {
+    if (popSync) popSync.classList.remove('show');
+    showToast('全量重同步完成 · 已刷新会话快照');
+  }));
+
+  // iPhone：会话列表 ↔ 对话页
+  const ipListPage = document.getElementById('ip-page-list');
+  const ipChatPage = document.getElementById('ip-page-chat');
+  function ipShow(page){
+    ipListPage.classList.toggle('active', page === 'list');
+    ipChatPage.classList.toggle('active', page === 'chat');
+  }
+  document.querySelectorAll('[data-go-chat]').forEach(x => x.addEventListener('click', () => ipShow('chat')));
+  const ipBack = document.getElementById('ip-back');
+  if (ipBack) ipBack.addEventListener('click', () => ipShow('list'));
+  document.querySelectorAll('[data-ip-list]').forEach(t => t.addEventListener('click', () => ipShow('list')));
+
+  // iPhone 切换面板
+  document.querySelectorAll('[data-sheet]').forEach(el => el.addEventListener('click', () => document.getElementById('ip-sheet').classList.toggle('show')));
+  document.querySelectorAll('.item[data-pick]').forEach(it => it.addEventListener('click', () => {
+    document.getElementById('ip-agent-name').textContent = it.dataset.pick;
+    document.getElementById('ip-agent-ico').textContent = it.dataset.pickIco;
+    document.getElementById('ip-sheet').classList.remove('show');
+    showToast('已切换：' + it.dataset.pick);
+  }));
+
+  // 结构化示例管理（智能体 / 技能共用）
+  const EX_TPL = `
+    <div class="exhead">
+      <input class="extitle" placeholder="场景名称（可选）" />
+      <label class="en"><input type="checkbox" checked /> 启用</label>
+      <span class="exops"><span data-exup title="上移">↑</span><span data-exdown title="下移">↓</span><span data-exdel title="删除">✕</span></span>
+    </div>
+    <div class="exrow"><span class="rl">用户</span><textarea placeholder="示例提问…"></textarea></div>
+    <div class="exrow"><span class="rl">助手</span><textarea placeholder="期望回答…"></textarea></div>`;
+  function wireExList(listId, addId){
+    const list = document.getElementById(listId); if(!list) return;
+    list.addEventListener('click', e => {
+      const card = e.target.closest('.excard'); if(!card) return;
+      if (e.target.closest('[data-exdel]')) card.remove();
+      else if (e.target.closest('[data-exup]') && card.previousElementSibling) list.insertBefore(card, card.previousElementSibling);
+      else if (e.target.closest('[data-exdown]') && card.nextElementSibling) list.insertBefore(card.nextElementSibling, card);
+    });
+    const add = document.getElementById(addId);
+    if (add) add.addEventListener('click', () => {
+      const c = document.createElement('div'); c.className = 'excard'; c.innerHTML = EX_TPL; list.appendChild(c);
+    });
+  }
+  wireExList('agent-exlist', 'agent-ex-add');
+  wireExList('skill-exlist', 'skill-ex-add');
+
+  // 流式回复
+  const reply = '好的，基于当前智能体的人设、示例、技能与知识库：\n1) 中枢为唯一事实源；\n2) 事件驱动多端实时同步；\n3) 每用户自配模型；\n4) 知识库外接 RAGFlow。';
+  document.querySelectorAll('[data-send]').forEach(btn => btn.addEventListener('click', () => {
+    const dev = btn.dataset.send; const input = document.getElementById(dev + '-input'); const list = document.getElementById(dev + '-msgs');
+    if (!input || !list || !input.value.trim()) return;
+    const text = input.value.trim(); input.value = '';
+    const um = document.createElement('div'); um.className = 'msg user'; um.textContent = text; list.appendChild(um);
+    const am = document.createElement('div'); am.className = 'msg asst';
+    const who = (dev === 'web') ? document.getElementById('chat-agent-name').textContent : (dev === 'iphone' ? document.getElementById('ip-agent-name').textContent : 'AllRoad');
+    am.innerHTML = '<div class="role">' + who + '</div><span class="body"></span><span class="cursor"></span>';
+    list.appendChild(am); list.scrollTop = list.scrollHeight;
+    const body = am.querySelector('.body'); let i = 0;
+    const timer = setInterval(() => {
+      if (i >= reply.length) { clearInterval(timer); am.querySelector('.cursor').remove(); return; }
+      body.textContent += reply[i++]; list.scrollTop = list.scrollHeight;
+    }, 20);
+  }));
+</script>
+</body>
+</html>

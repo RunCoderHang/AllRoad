@@ -1,8 +1,12 @@
 -- ============================================================================
--- AllRoad 数据模型 DDL（设计契约 v0.5）
+-- AllRoad 数据模型 DDL（设计契约 v0.6）
 -- 目标数据库：PostgreSQL 16 + pgvector
 -- v0.5 变更：新增多智能体三表（agents / skills / agent_skills），
 --           conversations 增加 agent_id（会话归属智能体）。
+-- v0.6 变更（原型-契约对齐审查修复）：
+--   * messages 增加 metadata jsonb（来源引用 sources / reply_to 等结构化信息）
+--   * 新增 user_agent_favorites（智能体收藏，含系统智能体）
+--   * knowledge_connectors.config 注明 selected_members 存放位置
 -- 说明：本文件是「数据设计契约」，用于评审与后续迁移（Alembic）参考，
 --       不包含任何业务实现逻辑。
 -- 关键约定：
@@ -147,7 +151,7 @@ CREATE TABLE agents (
     id               uuid        PRIMARY KEY DEFAULT gen_random_uuid(),
     owner_user_id    uuid        NOT NULL REFERENCES users(id) ON DELETE CASCADE,
     name             text        NOT NULL,
-    icon             text,                        -- emoji 或图标标识，如 🤖
+    icon             text,                        -- emoji 或图标 URL（上传后存对象存储，本列存 URL）
     description      text,                        -- 一句话简介
     system_prompt    text        NOT NULL DEFAULT '',   -- 人设：角色设定
     tone             text,                        -- 语气：专业/友好/简洁
@@ -193,6 +197,15 @@ CREATE TABLE agent_skills (
     PRIMARY KEY (agent_id, skill_id)
 );
 
+-- 智能体收藏（v0.6：按收藏人隔离，可收藏系统智能体）
+CREATE TABLE user_agent_favorites (
+    user_id    uuid        NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    agent_id   uuid        NOT NULL REFERENCES agents(id) ON DELETE CASCADE,
+    created_at timestamptz NOT NULL DEFAULT now(),
+    PRIMARY KEY (user_id, agent_id)
+);
+CREATE INDEX idx_agent_fav_agent ON user_agent_favorites (agent_id);
+
 -- ----------------------------------------------------------------------------
 -- 对话 / 消息 / 事件
 -- ----------------------------------------------------------------------------
@@ -214,6 +227,7 @@ CREATE TABLE messages (
     user_id         uuid         NOT NULL REFERENCES users(id) ON DELETE CASCADE, -- 冗余，便于 RLS
     role            message_role NOT NULL,
     content         text         NOT NULL DEFAULT '',
+    metadata        jsonb        NOT NULL DEFAULT '{}', -- v0.6：来源引用(sources)/reply_to 等，结构化供前端渲染
     seq             bigint       NOT NULL,        -- 会话内序号
     created_at      timestamptz  NOT NULL DEFAULT now(),
     UNIQUE (conversation_id, seq)
@@ -288,7 +302,7 @@ CREATE TABLE knowledge_connectors (
     name            text                 NOT NULL,
     endpoint        text,                                 -- 允许为空：部署地址预留
     credentials_enc text,                                 -- 允许为空：API Key 预留
-    config          jsonb                NOT NULL DEFAULT '{}',
+    config          jsonb       NOT NULL DEFAULT '{}',  -- 含 selected_members（visibility='selected' 时的成员 uuid 清单）、top_k、similarity_threshold、timeout_ms 等
     visibility      connector_visibility NOT NULL DEFAULT 'all_members',
     enabled         boolean              NOT NULL DEFAULT false, -- 未配置完成前保持 false
     created_at      timestamptz          NOT NULL DEFAULT now(),
@@ -347,6 +361,7 @@ ALTER TABLE model_bindings     ENABLE ROW LEVEL SECURITY;
 ALTER TABLE agents             ENABLE ROW LEVEL SECURITY;
 ALTER TABLE skills             ENABLE ROW LEVEL SECURITY;
 ALTER TABLE agent_skills       ENABLE ROW LEVEL SECURITY;
+ALTER TABLE user_agent_favorites ENABLE ROW LEVEL SECURITY;
 
 CREATE POLICY p_devices_owner       ON devices         USING (user_id = current_setting('app.user_id', true)::uuid) WITH CHECK (user_id = current_setting('app.user_id', true)::uuid);
 CREATE POLICY p_sessions_owner      ON sessions        USING (user_id = current_setting('app.user_id', true)::uuid) WITH CHECK (user_id = current_setting('app.user_id', true)::uuid);
@@ -381,6 +396,7 @@ CREATE POLICY p_agent_skills_access ON agent_skills USING (
               AND (a.owner_user_id = current_setting('app.user_id', true)::uuid
                    OR a.visibility IN ('team', 'system')))
 );
+CREATE POLICY p_favorites_owner ON user_agent_favorites USING (user_id = current_setting('app.user_id', true)::uuid) WITH CHECK (user_id = current_setting('app.user_id', true)::uuid);
 
 -- ----------------------------------------------------------------------------
 -- 幂等键（发送消息等写操作去重）

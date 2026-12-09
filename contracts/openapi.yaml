@@ -1,12 +1,14 @@
 openapi: 3.1.0
 info:
   title: AllRoad API
-  version: 0.5.0
+  version: 0.6.0
   description: |
-    AllRoad 中枢 REST 接口契约（设计骨架 v0.5）。
+    AllRoad 中枢 REST 接口契约（设计骨架 v0.6）。
     - 鉴权：JWT（Authorization: Bearer <access_token>）。
     - 实时消息与流式输出：通过 WebSocket `/v1/stream` 推送，事件结构见 contracts/events.schema.json。
-    - v0.5 新增：Agents / Skills 域（多智能体 + 技能包）；Conversation 增加 agent_id。
+    - v0.5：Agents / Skills 域（多智能体 + 技能包）；Conversation 增加 agent_id。
+    - v0.6（原型-契约对齐）：邀请注册 `/v1/auth/register`；消息 regenerate 与 reply_to、Message.metadata（来源引用）；
+      Tasks 域（列表/详情/取消）；admin 用量查询；智能体收藏；agents 关键词 q、conversations 按 agent_id 过滤。
     - 本文件为「接口设计契约」，由契约生成 TS / Swift SDK，不包含业务实现。
 servers:
   - url: https://api.allroad.local
@@ -23,6 +25,7 @@ tags:
   - name: Skills
   - name: Conversations
   - name: Messages
+  - name: Tasks
   - name: Providers
   - name: Models
   - name: ModelBindings
@@ -31,6 +34,7 @@ tags:
   - name: Admin-Invitations
   - name: Admin-KnowledgeConnectors
   - name: Admin-Audit
+  - name: Admin-Usage
 
 paths:
   # ---------------- Auth ----------------
@@ -71,6 +75,29 @@ paths:
               schema: { $ref: '#/components/schemas/TokenPair' }
         '401': { $ref: '#/components/responses/Unauthorized' }
 
+  /v1/auth/register:
+    post:
+      tags: [Auth]
+      summary: 凭邀请令牌注册（完成账号创建与密码设置）
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/RegisterRequest' }
+      responses:
+        '201':
+          description: 注册成功（返回令牌对，可直接使用）
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/TokenPair' }
+        '401':
+          description: 邀请令牌无效/过期/已使用（AUTH_INVALID_CREDENTIALS）
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+
   # ---------------- Me ----------------
   /v1/me:
     get:
@@ -82,6 +109,24 @@ paths:
           content:
             application/json:
               schema: { $ref: '#/components/schemas/User' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+
+  /v1/me/password:
+    put:
+      tags: [Me]
+      summary: 用户自助修改密码（验证当前密码后更新）
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/ChangePasswordRequest' }
+      responses:
+        '204': { description: 修改成功（服务端应使该用户其他设备的 refresh 令牌失效） }
+        '400':
+          description: 当前密码错误或新密码不合规（VALIDATION_ERROR）
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
         '401': { $ref: '#/components/responses/Unauthorized' }
 
   # ---------------- Devices ----------------
@@ -123,6 +168,14 @@ paths:
           in: query
           schema: { type: string, enum: [all, mine, team, system], default: all }
           description: 按可见性过滤（默认全部）
+        - name: q
+          in: query
+          schema: { type: string }
+          description: 关键词过滤（匹配名称/简介）
+        - name: favorite
+          in: query
+          schema: { type: boolean }
+          description: 仅返回我收藏的智能体
       responses:
         '200':
           description: 智能体列表
@@ -186,6 +239,23 @@ paths:
       responses:
         '204': { description: 已删除 }
         '403': { $ref: '#/components/responses/Forbidden' }
+
+  /v1/agents/{id}/favorite:
+    post:
+      tags: [Agents]
+      summary: 收藏智能体（含系统智能体）
+      parameters:
+        - $ref: '#/components/parameters/PathId'
+      responses:
+        '204': { description: 已收藏 }
+        '404': { $ref: '#/components/responses/NotFound' }
+    delete:
+      tags: [Agents]
+      summary: 取消收藏
+      parameters:
+        - $ref: '#/components/parameters/PathId'
+      responses:
+        '204': { description: 已取消 }
 
   # ---------------- Skills（技能包） ----------------
   /v1/skills:
@@ -252,6 +322,10 @@ paths:
       parameters:
         - $ref: '#/components/parameters/Cursor'
         - $ref: '#/components/parameters/Limit'
+        - name: agent_id
+          in: query
+          schema: { type: string, format: uuid }
+          description: 按归属智能体过滤（侧栏分组/移动端会话列表用）
       responses:
         '200':
           description: 会话列表
@@ -342,6 +416,29 @@ paths:
               schema: { $ref: '#/components/schemas/Message' }
         '401': { $ref: '#/components/responses/Unauthorized' }
         '429': { $ref: '#/components/responses/TooManyRequests' }
+
+  /v1/conversations/{id}/messages/{message_id}/regenerate:
+    post:
+      tags: [Messages]
+      summary: 重新生成指定的助手消息（重新触发 Agent）
+      parameters:
+        - $ref: '#/components/parameters/PathId'
+        - name: message_id
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+      responses:
+        '202':
+          description: 已触发重新生成；结果经 WS 推送（新消息或覆盖原消息）
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Message' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409':
+          description: 该会话已有进行中的生成任务（CANCEL_NOT_ALLOWED / 冲突）
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
 
   # ---------------- Providers（每用户） ----------------
   /v1/providers:
@@ -504,6 +601,54 @@ paths:
               schema:
                 type: array
                 items: { $ref: '#/components/schemas/ModelBinding' }
+
+  # ---------------- Tasks（长任务） ----------------
+  /v1/tasks:
+    get:
+      tags: [Tasks]
+      summary: 我的长任务列表（游标分页）
+      parameters:
+        - $ref: '#/components/parameters/Cursor'
+        - $ref: '#/components/parameters/Limit'
+        - name: status
+          in: query
+          schema: { type: string, enum: [queued, running, succeeded, failed, canceled] }
+      responses:
+        '200':
+          description: 任务列表
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: '#/components/schemas/Task' }
+
+  /v1/tasks/{id}:
+    get:
+      tags: [Tasks]
+      summary: 任务详情（CLI --watch / 各端进度轮询兜底；实时进度走 WS task.progress）
+      parameters:
+        - $ref: '#/components/parameters/PathId'
+      responses:
+        '200':
+          description: 任务详情
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Task' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  /v1/tasks/{id}/cancel:
+    post:
+      tags: [Tasks]
+      summary: 取消任务（REST 兜底；WS cancel 消息为另一入口）
+      parameters:
+        - $ref: '#/components/parameters/PathId'
+      responses:
+        '202': { description: 已请求取消 }
+        '409':
+          description: 当前状态不可取消（CANCEL_NOT_ALLOWED）
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
 
   # ---------------- Knowledge（成员使用） ----------------
   /v1/knowledge-bases:
@@ -714,6 +859,38 @@ paths:
                 items: { $ref: '#/components/schemas/AuditLog' }
         '403': { $ref: '#/components/responses/Forbidden' }
 
+  # ---------------- Admin: Usage ----------------
+  /v1/admin/usage:
+    get:
+      tags: [Admin-Usage]
+      summary: 用量与成本统计（管理员；读物化视图汇总）
+      parameters:
+        - name: date_from
+          in: query
+          schema: { type: string, format: date }
+        - name: date_to
+          in: query
+          schema: { type: string, format: date }
+        - name: user_id
+          in: query
+          schema: { type: string, format: uuid }
+          description: 可选，按用户过滤
+      responses:
+        '200':
+          description: 用量汇总
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/UsageSummary'
+                  - type: object
+                    properties:
+                      items:
+                        type: array
+                        items: { $ref: '#/components/schemas/UsageSummary' }
+                        description: 按（用户/模型）分组明细
+        '403': { $ref: '#/components/responses/Forbidden' }
+
 components:
   securitySchemes:
     bearerAuth:
@@ -801,12 +978,28 @@ components:
       properties:
         email: { type: string, format: email }
         password: { type: string, minLength: 8 }
+        remember_me: { type: boolean, default: false, description: "记住此设备：true 则签发长效 refresh（如 60 天），false 为会话级（如 1 天）" }
 
     RefreshRequest:
       type: object
       required: [refresh_token]
       properties:
         refresh_token: { type: string }
+
+    ChangePasswordRequest:
+      type: object
+      required: [current_password, new_password]
+      properties:
+        current_password: { type: string, description: 当前密码（用于校验） }
+        new_password: { type: string, minLength: 8 }
+
+    RegisterRequest:
+      type: object
+      required: [invite_token, password]
+      properties:
+        invite_token: { type: string, description: 邀请链接中的一次性令牌 }
+        password: { type: string, minLength: 8 }
+        name: { type: string, description: 显示昵称（可选） }
 
     TokenPair:
       type: object
@@ -845,6 +1038,18 @@ components:
         platform: { type: string, enum: [web, cli, ios, macos] }
         last_seen_at: { type: [string, 'null'], format: date-time }
         revoked: { type: boolean }
+
+    Task:
+      type: object
+      required: [id, status, progress, created_at, updated_at]
+      properties:
+        id: { type: string, format: uuid }
+        conversation_id: { type: [string, 'null'], format: uuid }
+        status: { type: string, enum: [queued, running, succeeded, failed, canceled] }
+        progress: { type: integer, minimum: 0, maximum: 100 }
+        result: { type: [object, 'null'], additionalProperties: true }
+        created_at: { type: string, format: date-time }
+        updated_at: { type: string, format: date-time }
 
     AgentExample:
       type: object
@@ -989,6 +1194,10 @@ components:
         conversation_id: { type: string, format: uuid }
         role: { type: string, enum: [user, assistant, system, tool] }
         content: { type: string }
+        metadata:
+          type: object
+          additionalProperties: true
+          description: 结构化附加信息——来源引用 sources（kb/文档名/定位）、reply_to 等，供前端渲染可点击 chip
         seq: { type: integer, minimum: 1 }
         created_at: { type: string, format: date-time }
 
@@ -998,6 +1207,7 @@ components:
       properties:
         content: { type: string, minLength: 1 }
         model_id: { type: [string, 'null'], format: uuid, description: 覆盖本次使用的模型 }
+        reply_to: { type: [string, 'null'], format: uuid, description: 引用的消息 ID（消息操作「引用」） }
 
     Provider:
       type: object
@@ -1197,3 +1407,15 @@ components:
         meta: { type: object, additionalProperties: true }
         ip: { type: [string, 'null'] }
         created_at: { type: string, format: date-time }
+
+    UsageSummary:
+      type: object
+      required: [requests, prompt_tokens, completion_tokens, cost]
+      properties:
+        user_id: { type: [string, 'null'], format: uuid, description: 汇总维度为全站时为 null }
+        model_id: { type: [string, 'null'], format: uuid, description: 汇总维度为全站时为 null }
+        day: { type: [string, 'null'], format: date }
+        requests: { type: integer }
+        prompt_tokens: { type: integer }
+        completion_tokens: { type: integer }
+        cost: { type: number, description: 估算成本（按 models 表单价） }

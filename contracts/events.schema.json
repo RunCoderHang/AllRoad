@@ -86,6 +86,7 @@
         "conversation_id": { "type": "string", "format": "uuid" },
         "role": { "type": "string", "enum": ["user", "assistant", "system", "tool"] },
         "content": { "type": "string" },
+        "metadata": { "type": "object", "description": "来源引用(sources)/reply_to 等结构化附加信息", "additionalProperties": true },
         "seq": { "type": "integer", "minimum": 1, "description": "会话内消息序号" },
         "created_at": { "type": "string", "format": "date-time" }
       }

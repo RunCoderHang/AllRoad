@@ -406,8 +406,9 @@ Client A(Web)                Gateway/Agent                     Client B(iPhone)
 | **`agents`** | id, **owner_user_id**, name, icon, description, system_prompt, tone, opening, visibility(private/team/system), default_model_id, params(jsonb), tool_allowlist(text[]), kb_connector_ids(uuid[]), enabled | **智能体（v0.5 新增）** |
 | **`skills`** | id, **owner_user_id**, name, description, system_prompt, tool_allowlist, kb_connector_ids, model_id, visibility, enabled | **技能包（v0.5 新增）** |
 | **`agent_skills`** | agent_id, skill_id | 智能体↔技能（v0.5 新增） |
+| **`user_agent_favorites`** | (user_id, agent_id) | 智能体收藏（v0.6 新增，按收藏人隔离，含系统智能体） |
 | `conversations` | id, user_id, **agent_id**, title, model_id, updated_at | 会话（**v0.5 增加 agent_id**） |
-| `messages` | conversation_id, user_id, role, content, seq | 消息（会话内序号） |
+| `messages` | conversation_id, user_id, role, content, **metadata(jsonb)**, seq | 消息（会话内序号；metadata 存来源引用/reply_to 等） |
 | `event_log` | user_id, type, payload, seq, delivered_at | 事件日志（Outbox，用户内全局 seq） |
 | `tasks` / `tool_runs` | status, progress / tool_name, args, result | 长任务 / 工具调用 |
 | `memories` | user_id, kind, content, embedding | 长期记忆（向量） |
@@ -599,13 +600,15 @@ AllRoad/
 | 部署 | 121.40.40.75 低配开发；生产 4C8G+ |
 | 交付 | 本地生成文件 → git push → 服务器 pull 执行 |
 
-### 17.2 待办（契约同步，界面定稿后）
+### 17.2 契约同步状态（v0.6，2026-12-08 原型-契约对齐后）
 
-1. `contracts/schema.sql`：新增 `agents`、`skills`、`agent_skills` 表；`conversations` 增加 `agent_id`；相应 RLS 策略。
-2. `contracts/openapi.yaml`：新增 Agents/Skills 域接口；`Conversation` schema 增加 `agent_id`。
-3. `contracts/events.schema.json`：考虑新增 `agent.updated` / `skill.updated` 事件（低频，可后置）。
-4. `docs/M1-任务拆解.md`：补智能体/Skill 相关任务（建议归 M2 前端与 M1 后端各一部分）。
-5. RAGFlow 实际地址/版本（部署后由管理员配置）。
+1. ✅ `contracts/schema.sql` v0.6：`agents`、`skills`、`agent_skills`、`user_agent_favorites` 表；`conversations.agent_id`；`messages.metadata`（来源引用/reply_to）；RLS 读写分离 + 收藏策略（22 业务表 / 19 策略）。
+2. ✅ `contracts/openapi.yaml` v0.6：Agents/Skills 域；`/v1/auth/register`（邀请注册）；消息 regenerate/reply_to；Tasks 域；`/v1/admin/usage`；智能体收藏；`?q=`/`?agent_id=` 过滤（35 paths / 40 schemas）。
+3. ✅ `contracts/events.schema.json`：Message 增 `metadata`。
+4. ⏳ `docs/M1-任务拆解.md`：补 Agents/Skills/Tasks 相关任务（Epic C 编码启动前）。
+5. ⏳ RAGFlow 实际地址/版本（部署后由管理员配置）。
+6. ✅ 用户自助改密：`PUT /v1/me/password`（验证当前密码后更新，并使该用户其他设备 refresh 失效）。
+7. 后置（M2+）：通知持久化、平台设置存储、忘记密码（未登录找回；M1 由管理员重置兜底）。
 
 ---
 

@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1" />
-<title>AllRoad · 界面原型 v7（同步 + 多端会话浏览）</title>
+<title>AllRoad · 界面原型 v11（精简：移除平台设置/通知中心/数据导出/快速搜索）</title>
 <style>
   :root{
     --bg:#0a111d; --glow:#14294a; --topbar:rgba(10,17,29,.75);
@@ -82,9 +82,20 @@
   .pillbtn{margin:10px 14px;padding:9px 10px;border-radius:10px;text-align:center;cursor:pointer;font-size:13px;
     background:linear-gradient(135deg,var(--brand),var(--brand2));color:#fff;border:none}
   .content{min-width:0;overflow:auto;position:relative}
+  .grp{display:none}
+  .grp.show{display:block}
   .view{display:none;padding:18px}.view.active{display:block}
   .viewhead{display:flex;align-items:center;gap:10px;margin-bottom:14px;flex-wrap:wrap}
   .viewhead h2{font-size:16px;margin:0}.viewhead .sp{margin-left:auto}
+  .agent-home .ah-head{display:flex;gap:14px;align-items:flex-start}
+  .ah-ico{width:54px;height:54px;border-radius:14px;display:grid;place-items:center;font-size:28px;background:rgba(37,99,235,.13);flex:none}
+  .ah-info h2{margin:0 0 4px;font-size:18px}
+  .ah-actions{margin-left:auto;display:flex;gap:8px;flex-wrap:wrap}
+  .conlist{display:flex;flex-direction:column;gap:8px}
+  .concard{background:var(--panel2);border:1px solid var(--line);border-radius:11px;padding:11px 14px;cursor:pointer}
+  .concard:hover{border-color:var(--brand)}
+  .concard .cc-t{font-size:13.5px;font-weight:600}
+  .concard .cc-s{font-size:12px;color:var(--muted);margin-top:3px}
   .searchbox{background:var(--panel2);border:1px solid var(--line);color:var(--text);border-radius:9px;padding:7px 11px;font-size:12.5px;outline:none;width:200px}
   .fchips{display:flex;gap:6px;flex-wrap:wrap}
   .fchip{font-size:12px;padding:5px 11px;border-radius:999px;border:1px solid var(--line);background:var(--panel2);color:var(--muted);cursor:pointer}
@@ -191,7 +202,7 @@
   .pop .nitem span{color:var(--muted);font-size:11px}
 
   /* iPhone */
-  .phone{width:330px;margin:0 auto;height:650px;border-radius:34px;border:9px solid var(--phone-border);background:var(--panel);
+  .phone{position:relative;width:330px;margin:0 auto;height:650px;border-radius:34px;border:9px solid var(--phone-border);background:var(--panel);
     overflow:hidden;display:flex;flex-direction:column;box-shadow:0 24px 60px rgba(0,0,0,.25)}
   .phone .notch{height:24px;background:var(--phone-notch);display:grid;place-items:center;color:var(--muted);font-size:11px}
   .phone .p-top{display:flex;align-items:center;gap:8px;padding:9px 12px;border-bottom:1px solid var(--line);font-size:12px}
@@ -220,6 +231,11 @@
   .sheet{position:absolute;left:0;right:0;bottom:0;top:auto;max-height:60%;background:var(--panel2);
     border-top:1px solid var(--line);border-radius:16px 16px 0 0;display:none;overflow:auto;padding:14px;z-index:5}
   .sheet.show{display:block}
+  .drawer{position:absolute;left:0;top:0;bottom:0;width:78%;max-width:280px;background:var(--panel2);border-right:1px solid var(--line);
+    transform:translateX(-100%);transition:transform .22s;z-index:7;display:flex;flex-direction:column;overflow:auto}
+  .drawer.show{transform:translateX(0)}
+  .drawer-mask{position:absolute;inset:0;background:rgba(0,0,0,.45);display:none;z-index:6}
+  .drawer-mask.show{display:block}
   .sheet .sh{display:flex;justify-content:space-between;font-size:13px;margin-bottom:10px}
   .sheet .item{padding:10px 12px;border-radius:10px;background:var(--panel);margin-bottom:8px;font-size:12.5px;cursor:pointer;display:flex;gap:8px;align-items:center}
   .sheet .item:hover{background:rgba(37,99,235,.12)}
@@ -239,23 +255,26 @@
   .term .cmd{color:#7ee787}.term .prompt{color:#5b8def}.term .dim{color:#6b7f9e}.term .bar{color:#34d399}
   @media(max-width:760px){ .app{grid-template-columns:1fr;height:auto} .navcol{flex-direction:row;overflow-x:auto} }
 </style>
+<noscript>
+  <style>
+    /* 无 JavaScript 兜底：直接展示主应用与全部视图，确保任何打开环境都能浏览原型 */
+    #loginwrap{display:none!important}
+    #mainapp{display:grid!important;height:auto!important}
+    .view{display:block!important;border-top:1px solid var(--line);margin-top:10px}
+    .grp{display:block!important}
+  </style>
+</noscript>
 </head>
 <body>
 <header class="topbar">
-  <div class="brand"><span class="dot">◈</span> AllRoad <span class="sub">界面原型 v7（同步 + 多端会话）</span></div>
+  <div class="brand"><span class="dot">◈</span> AllRoad <span class="sub">界面原型 v11（精简版）</span></div>
   <nav class="device-tabs">
     <button data-dev="web" class="active">Web</button>
     <button data-dev="iphone">iPhone</button>
     <button data-dev="mac">Mac·PWA</button>
     <button data-dev="cli">CLI</button>
   </nav>
-  <button class="iconbtn" id="btn-notify" title="通知">🔔</button>
   <button class="iconbtn" id="btn-theme" title="切换主题">☀️</button>
-  <div class="pop" id="notify-pop">
-    <div class="nitem"><b>任务完成</b><span>「全量扫描」已完成 · 3 分钟前</span></div>
-    <div class="nitem"><b>收到邀请</b><span>alice@allroad 加入了团队 · 1 小时前</span></div>
-    <div class="nitem"><b>连接器更新</b><span>管理员启用了「团队文档」 · 昨天</span></div>
-  </div>
   <div class="pop" id="pop-sync" style="width:290px">
     <div class="nitem"><b>同步状态</b><span>WS 已连接 · 游标 seq 1024 · 刚刚</span></div>
     <div class="nitem"><b>设备</b><span>web(本机) · iphone(在线) · cli(离线)</span></div>
@@ -271,23 +290,23 @@
   <section id="dev-web" class="device active">
     <p class="hint">Web：登录 → 智能体中心 → 对话 / 会话 / 技能 / 知识库 / 模型 / 设置 / 管理后台。主题可切换（右上角 ☀️/🌙）。</p>
 
-    <div id="loginwrap" class="loginwrap">
+    <div id="loginwrap" class="loginwrap" style="display:none">
       <div class="login">
         <h1><span style="color:var(--brand)">◈</span> AllRoad</h1>
         <div class="sub">条条大路，皆通你的智能体 · 邮箱密码登录</div>
         <div class="field"><label>邮箱 <span class="req">*</span></label><input placeholder="name@example.com" id="login-email" /></div>
         <div class="field"><label>密码 <span class="req">*</span></label><input type="password" placeholder="至少 8 位" /></div>
-        <div class="row"><label><input type="checkbox" checked /> 记住此设备</label><a style="color:var(--brand);cursor:pointer">忘记密码？</a></div>
+        <div class="row"><label><input type="checkbox" checked /> 记住此设备</label><a style="color:var(--muted);cursor:default">忘记密码 <span style="font-size:10px;border:1px dashed var(--line);padding:0 4px;border-radius:4px">M2+（暂由管理员重置）</span></a></div>
         <button class="btn primary full" id="btn-login">登 录</button>
         <div class="switch">还没有账号？<a>联系管理员获取邀请</a></div>
       </div>
     </div>
 
-    <div id="mainapp" class="app" style="display:none">
+    <div id="mainapp" class="app">
       <aside class="navcol">
         <div class="navlogo"><span style="color:var(--brand)">◈</span> AllRoad</div>
         <button class="pillbtn" data-open="modal-agent">＋ 新建智能体</button>
-        <div class="navitem" data-open="modal-search">🔎 快速搜索 <span class="kbd">⌘K</span></div>
+        <div class="navitem" data-view="agents">🤖 智能体中心</div>
         <div class="navsec">我的智能体（点击展开）</div>
         <div class="aggroup">
           <div class="aghead open" data-toggle="grp-gen"><span>🤖 通用助手</span><span class="cnt">3</span><span class="caret">▾</span></div>
@@ -316,12 +335,13 @@
         <div class="navitem" data-view="models">▤ 模型</div>
         <div class="navitem" data-view="devices">⌁ 设备与同步</div>
         <div class="navitem" data-view="settings">⚙ 个人设置</div>
+        <div class="navitem" style="opacity:.65">🧠 记忆管理 <span style="font-size:10px;color:var(--muted);border:1px dashed var(--line);padding:0 5px;border-radius:5px">增强版 M2+</span></div>
         <div class="navitem admin" data-view="admin">▦ 管理后台</div>
       </aside>
 
       <div class="content">
         <!-- 智能体中心 -->
-        <div id="view-agents" class="view active">
+        <div id="view-agents" class="view">
           <div class="viewhead"><h2>智能体</h2>
             <input class="searchbox" id="agent-search" placeholder="搜索智能体…" />
             <span class="sp"></span>
@@ -354,14 +374,13 @@
           </div>
         </div>
 
-        <!-- 对话 -->
-        <div id="view-chat" class="view">
+        <!-- 对话（主区域：与智能体对话） -->
+        <div id="view-chat" class="view active">
           <div class="chat">
             <div class="chat-top">
               <span class="agent-now"><span id="chat-agent-ico">🤖</span><span id="chat-agent-name">通用助手</span></span>
               <select class="sel"><option>模型：GPT-4o</option><option>模型：DeepSeek</option></select>
-              <select class="sel"><option>知识库：团队文档</option><option>知识库：无</option></select>
-              <select class="sel"><option>Skill：总结助手</option><option>Skill：无</option></select>
+              <span class="hint" style="margin:0">知识库/Skill 由智能体绑定</span>
               <div class="right"><span class="presence"><span class="d"></span> iPhone 在线</span><div class="ic mini" id="btn-sync" title="同步状态 / 手动同步">⟳</div><span>⋯</span></div>
             </div>
             <div class="messages" id="web-msgs">
@@ -453,10 +472,8 @@
           <div class="viewhead"><h2>个人设置</h2></div>
           <div class="kv">
             <div class="k">账户</div><div>admin@allroad · 管理员</div>
-            <div class="k">修改密码</div><div><button class="btn" data-save="已发送重置邮件（演示）">发送重置邮件</button></div>
+            <div class="k">修改密码</div><div><button class="btn" data-open="modal-password">修改密码</button> <span class="hint" style="margin-left:6px">忘记密码请联系管理员重置</span></div>
             <div class="k">主题</div><div><select class="sel" id="theme-select"><option value="dark">深色</option><option value="light">浅色</option></select></div>
-            <div class="k">通知</div><div><label><input type="checkbox" checked /> 任务完成</label> &nbsp; <label><input type="checkbox" checked /> 被邀请/加入</label></div>
-            <div class="k">数据</div><div><button class="btn" data-save="已导出（演示）">导出我的数据</button> &nbsp; <button class="btn danger" data-save="已提交删除请求（演示）">删除我的数据</button></div>
           </div>
         </div>
 
@@ -471,7 +488,6 @@
             <div data-pane="p-connectors">知识库连接器</div>
             <div data-pane="p-audit">审计日志</div>
             <div data-pane="p-cost">用量与成本</div>
-            <div data-pane="p-settings">平台设置</div>
           </div>
           <div id="p-members" class="apane active">
             <table>
@@ -527,16 +543,6 @@
               <tr><td>alice</td><td>42</td><td>61k / 20k</td><td>¥0.96</td></tr>
             </table>
           </div>
-          <div id="p-settings" class="apane">
-            <div class="kv">
-              <div class="k">注册方式</div><div><select class="sel"><option>仅邀请制</option><option>开放注册</option></select></div>
-              <div class="k">默认智能体</div><div><select class="sel"><option>通用助手</option><option>代码评审</option></select></div>
-              <div class="k">上传大小上限</div><div><input class="searchbox" style="width:120px" value="20 MB" /></div>
-              <div class="k">会话/事件保留期</div><div><select class="sel"><option>90 天</option><option>30 天</option><option>永久</option></select></div>
-              <div class="k">站内通知</div><div><label><input type="checkbox" checked /> 任务完成</label> &nbsp; <label><input type="checkbox" checked /> 连接器/系统智能体变更</label></div>
-              <div class="k">数据合规</div><div><button class="btn" data-save="已导出全站数据（演示）">导出全站数据</button></div>
-            </div>
-          </div>
         </div>
       </div>
     </div>
@@ -548,11 +554,11 @@
     <div class="phonewrap">
       <div class="phone">
         <div class="notch">9:41</div>
-        <!-- 会话列表页（新增：会话历史浏览 + 新建 + 同步状态） -->
-        <div class="page active" id="ip-page-list">
-          <div class="p-top"><b>会话</b>
+        <!-- 会话历史抽屉（从左侧滑出、覆盖在对话之上） -->
+        <div class="drawer" id="ip-drawer">
+          <div class="p-top"><b>会话历史</b>
             <div class="ic mini" data-syncnow title="手动同步">⟳</div>
-            <div class="ic mini" data-open="modal-agent" title="新会话（选智能体）" style="margin-left:auto">＋</div></div>
+            <div class="ic mini" data-close-drawer title="关闭" style="margin-left:auto">✕</div></div>
           <div class="syncbar"><span class="d"></span>已同步 · 刚刚 · 3 端在线（web/iphone/cli）<span class="act" data-syncnow>刷新</span></div>
           <div class="p-list">
             <div class="p-group">🤖 通用助手</div>
@@ -565,9 +571,9 @@
             <div class="p-conitem newcon" data-open="modal-agent">＋ 新会话（选择智能体）</div>
           </div>
         </div>
-        <!-- 对话页 -->
-        <div class="page" id="ip-page-chat">
-          <div class="p-top"><span id="ip-back" style="cursor:pointer">‹</span>
+        <!-- 对话页（主区域） -->
+        <div class="page active" id="ip-page-chat">
+          <div class="p-top"><span id="ip-open-drawer" style="cursor:pointer;font-size:16px" title="会话历史">☰</span>
             <span class="p-agent" id="ip-agent-toggle"><span id="ip-agent-ico">🤖</span><span id="ip-agent-name">通用助手</span><span style="color:var(--muted)">▾</span></span>
             <span style="margin-left:auto;color:var(--muted)">模型 ▾</span></div>
           <div class="messages" id="iphone-msgs">
@@ -577,7 +583,8 @@
           </div>
           <div class="composer"><input id="iphone-input" placeholder="输入消息…" /><button class="ic send" data-send="iphone">▶</button></div>
         </div>
-        <div class="tabs"><div class="active" data-ip-list>会话</div><div data-sheet>智能体</div><div>设置</div></div>
+        <div class="tabs"><div data-ip-drawer>会话</div><div data-sheet>智能体</div><div>设置</div></div>
+        <div class="drawer-mask" data-close-drawer></div>
         <div id="ip-sheet" class="sheet">
           <div class="sh"><b>选择智能体</b><span style="cursor:pointer;color:var(--muted)" data-sheet>关闭</span></div>
           <div class="item" data-pick="通用助手" data-pick-ico="🤖">🤖 通用助手 <span style="color:var(--muted);font-size:11px">技能×2</span></div>
@@ -672,7 +679,7 @@
   <div class="modal">
     <h3>新建 / 编辑智能体</h3><p class="muted">单页分区（* 必填）：基本 · 人设 · 示例对话 · 工具白名单 · 技能 · 知识库 · 模型 · 可见性</p>
     <div class="sect" style="border-top:none;margin-top:0;padding-top:0"><div class="st">基本</div>
-      <div class="row2"><div class="field"><label>名称 <span class="req">*</span></label><input placeholder="如：代码评审助手" /></div>
+      <div class="row2"><div class="field"><label>名称 <span class="req">*</span></label><input id="agent-name-input" placeholder="如：代码评审助手" /></div>
         <div class="field"><label>图标</label><input placeholder="emoji 或 上传图片，如 🧑‍💻" /></div></div>
       <div class="field"><label>简介</label><input placeholder="一句话说明用途" /></div>
     </div>
@@ -712,6 +719,7 @@
         <label><input type="checkbox" checked /> 知识库检索</label>
         <label><input type="checkbox" /> HTTP 请求</label>
         <label><input type="checkbox" /> 文件读写</label>
+        <label><input type="checkbox" /> 时间/日历</label>
         <label><input type="checkbox" /> MCP 外部工具</label>
       </div>
       <p class="hint" style="margin-top:8px">未勾选的工具，该智能体运行时一律不可调用（权限最小化）。</p>
@@ -736,7 +744,7 @@
     </div>
     <div class="mfoot">
       <button class="btn danger" data-save="已删除（演示）" style="margin-right:auto">删除</button>
-      <button class="btn ghost" data-close>取消</button><button class="btn primary" data-save="智能体已保存">保存</button></div>
+      <button class="btn ghost" data-close>取消</button><button class="btn primary" id="agent-save" data-save="智能体已保存">保存</button></div>
   </div>
 </div>
 
@@ -810,6 +818,17 @@
   </div>
 </div>
 
+<!-- ============ 弹窗：修改密码（用户自助） ============ -->
+<div id="modal-password" class="mask">
+  <div class="modal" style="width:460px">
+    <h3>修改密码</h3><p class="muted">验证当前密码后设置新密码（新密码至少 8 位）。</p>
+    <div class="field"><label>当前密码 <span class="req">*</span></label><input type="password" placeholder="输入当前密码" /></div>
+    <div class="field"><label>新密码 <span class="req">*</span></label><input type="password" placeholder="至少 8 位" /></div>
+    <div class="field"><label>确认新密码 <span class="req">*</span></label><input type="password" placeholder="再次输入新密码" /></div>
+    <div class="mfoot"><button class="btn ghost" data-close>取消</button><button class="btn primary" data-save="密码已修改，请重新登录">保存</button></div>
+  </div>
+</div>
+
 <!-- ============ 弹窗：邀请成员 ============ -->
 <div id="modal-invite" class="mask">
   <div class="modal" style="width:480px">
@@ -817,20 +836,6 @@
     <div class="field"><label>邮箱 <span class="req">*</span></label><input placeholder="name@example.com" /></div>
     <div class="field"><label>角色</label><select><option>成员</option><option>管理员</option></select></div>
     <div class="mfoot"><button class="btn ghost" data-close>取消</button><button class="btn primary" data-save="邀请已发送">发送邀请</button></div>
-  </div>
-</div>
-
-<!-- ============ 弹窗：快速搜索（⌘K） ============ -->
-<div id="modal-search" class="mask">
-  <div class="modal" style="width:520px">
-    <h3>快速搜索</h3><p class="muted">搜索智能体 / 会话 / 技能（⌘K 唤起）</p>
-    <div class="field"><input placeholder="输入关键词…" id="search-input" autofocus /></div>
-    <div class="exlist">
-      <div class="exrow"><span style="color:var(--muted)">智能体</span><div>🤖 通用助手 · 🧑‍💻 代码评审</div></div>
-      <div class="exrow"><span style="color:var(--muted)">会话</span><div>需求讨论 · 方案评审 · 接口设计</div></div>
-      <div class="exrow"><span style="color:var(--muted)">技能</span><div>Σ 总结助手 · 🔍 代码评审</div></div>
-    </div>
-    <div class="mfoot"><button class="btn ghost" data-close>关闭</button></div>
   </div>
 </div>
 
@@ -853,11 +858,6 @@
   try { const saved = localStorage.getItem('allroad-theme'); if (saved) applyTheme(saved); } catch(e){}
   themeBtn.addEventListener('click', () => applyTheme(document.body.dataset.theme === 'light' ? 'dark' : 'light'));
   document.getElementById('theme-select').addEventListener('change', e => applyTheme(e.target.value));
-
-  // 通知
-  const notifyPop = document.getElementById('notify-pop');
-  document.getElementById('btn-notify').addEventListener('click', e => { e.stopPropagation(); notifyPop.classList.toggle('show'); });
-  document.addEventListener('click', e => { if (!notifyPop.contains(e.target)) notifyPop.classList.remove('show'); });
 
   // 登录
   document.getElementById('btn-login').addEventListener('click', () => {
@@ -929,7 +929,6 @@
   document.querySelectorAll('[data-close]').forEach(b => b.addEventListener('click', () => b.closest('.mask').classList.remove('show')));
   document.querySelectorAll('.mask').forEach(m => m.addEventListener('click', e => { if (e.target === m) m.classList.remove('show'); }));
   document.addEventListener('keydown', e => {
-    if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') { e.preventDefault(); document.getElementById('modal-search').classList.add('show'); }
     if (e.key === 'Escape') document.querySelectorAll('.mask.show').forEach(m => m.classList.remove('show'));
   });
 
@@ -943,16 +942,25 @@
   document.querySelectorAll('#web-msgs [data-copy]').forEach(s => s.addEventListener('click', () => showToast('已复制')));
   document.querySelectorAll('#web-msgs [data-regen]').forEach(s => s.addEventListener('click', () => showToast('重新生成中…')));
 
-  // 智能体卡片 → 对话
-  document.querySelectorAll('.card[data-agent]').forEach(c => c.addEventListener('click', () => {
-    document.getElementById('chat-agent-name').textContent = c.dataset.agent;
-    document.getElementById('chat-agent-ico').textContent = c.dataset.ico || '🤖';
-    const gid = agentGrpMap[c.dataset.agent]; if (gid) expandGroup(gid);
-    document.querySelectorAll('.navitem[data-view]').forEach(x => x.classList.remove('active'));
-    document.querySelector('.navitem[data-view="chat"]').classList.add('active');
+  // 统一视图切换（Web）
+  function showView(name){
     document.querySelectorAll('#dev-web .view').forEach(v => v.classList.remove('active'));
-    document.getElementById('view-chat').classList.add('active');
+    const v = document.getElementById('view-' + name); if (v) v.classList.add('active');
+    document.querySelectorAll('.navitem[data-view]').forEach(x => x.classList.remove('active'));
+    const navMap = {'agent-home':'agents','chat':'chat','agents':'agents'};
+    const nav = document.querySelector('.navitem[data-view="' + (navMap[name] || name) + '"]');
+    if (nav) nav.classList.add('active');
+  }
+  // 智能体卡片 → 打开该智能体的对话（主区域）
+  document.querySelectorAll('.card[data-agent]').forEach(c => c.addEventListener('click', () => {
+    const name = c.dataset.agent, ico = c.dataset.ico || '🤖';
+    document.getElementById('chat-agent-name').textContent = name;
+    document.getElementById('chat-agent-ico').textContent = ico;
+    const gid = agentGrpMap[name]; if (gid) expandGroup(gid);
+    showView('chat');
   }));
+  // 侧栏历史会话 / 新会话 → 切换到对话（主区域）
+  document.querySelectorAll('[data-open-chat]').forEach(x => x.addEventListener('click', () => showView('chat')));
 
   // 手动同步（全端）：Web/Mac ⟳、iPhone 刷新、CLI /sync pull 同一后端能力
   const popSync = document.getElementById('pop-sync');
@@ -970,17 +978,18 @@
     showToast('全量重同步完成 · 已刷新会话快照');
   }));
 
-  // iPhone：会话列表 ↔ 对话页
-  const ipListPage = document.getElementById('ip-page-list');
-  const ipChatPage = document.getElementById('ip-page-chat');
-  function ipShow(page){
-    ipListPage.classList.toggle('active', page === 'list');
-    ipChatPage.classList.toggle('active', page === 'chat');
-  }
-  document.querySelectorAll('[data-go-chat]').forEach(x => x.addEventListener('click', () => ipShow('chat')));
-  const ipBack = document.getElementById('ip-back');
-  if (ipBack) ipBack.addEventListener('click', () => ipShow('list'));
-  document.querySelectorAll('[data-ip-list]').forEach(t => t.addEventListener('click', () => ipShow('list')));
+  // iPhone：会话历史抽屉（主区域始终是对话）
+  const ipDrawer = document.getElementById('ip-drawer');
+  const ipDrawerMask = document.querySelector('#dev-iphone .drawer-mask');
+  function ipOpenDrawer(){ if(ipDrawer) ipDrawer.classList.add('show'); if(ipDrawerMask) ipDrawerMask.classList.add('show'); }
+  function ipCloseDrawer(){ if(ipDrawer) ipDrawer.classList.remove('show'); if(ipDrawerMask) ipDrawerMask.classList.remove('show'); }
+  document.getElementById('ip-open-drawer')?.addEventListener('click', ipOpenDrawer);
+  document.querySelectorAll('[data-ip-drawer]').forEach(t => t.addEventListener('click', ipOpenDrawer));
+  document.querySelectorAll('[data-close-drawer]').forEach(x => x.addEventListener('click', ipCloseDrawer));
+  document.querySelectorAll('#dev-iphone [data-go-chat]').forEach(x => x.addEventListener('click', () => {
+    ipCloseDrawer();
+    const t = x.querySelector('.t'); showToast('已切换到：' + (t ? t.textContent : '该会话'));
+  }));
 
   // iPhone 切换面板
   document.querySelectorAll('[data-sheet]').forEach(el => el.addEventListener('click', () => document.getElementById('ip-sheet').classList.toggle('show')));
@@ -1015,6 +1024,29 @@
   }
   wireExList('agent-exlist', 'agent-ex-add');
   wireExList('skill-exlist', 'skill-ex-add');
+
+  // 新建智能体：保存后在智能体中心真实新增一张卡片（演示用）
+  const agentSaveBtn = document.getElementById('agent-save');
+  if (agentSaveBtn) agentSaveBtn.addEventListener('click', () => {
+    const inp = document.getElementById('agent-name-input');
+    const name = (inp && inp.value.trim()) || '新智能体';
+    const wrap = document.getElementById('agent-cards');
+    const card = document.createElement('div');
+    card.className = 'card'; card.dataset.agent = name; card.dataset.ico = '🧩'; card.dataset.scope = 'mine';
+    card.innerHTML = '<span class="star" data-star>☆</span><span class="more" data-open="modal-agent">⋯</span>' +
+      '<div class="ico">🧩</div><h3></h3><p>我刚创建的智能体</p>' +
+      '<div class="tags"><span class="tag">私有</span><span class="tag green">技能×0</span></div>';
+    card.querySelector('h3').textContent = name;
+    wrap.insertBefore(card, wrap.firstChild);
+    card.addEventListener('click', (ev) => {
+      if (ev.target.closest('[data-open]') || ev.target.closest('[data-star]')) return;
+      document.getElementById('chat-agent-name').textContent = name;
+      document.getElementById('chat-agent-ico').textContent = '🧩';
+      showView('chat');
+    });
+    if (inp) inp.value = '';
+    setTimeout(() => showView('agents'), 200);
+  });
 
   // 流式回复
   const reply = '好的，基于当前智能体的人设、示例、技能与知识库：\n1) 中枢为唯一事实源；\n2) 事件驱动多端实时同步；\n3) 每用户自配模型；\n4) 知识库外接 RAGFlow。';

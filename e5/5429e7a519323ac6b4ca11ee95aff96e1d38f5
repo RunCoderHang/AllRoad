@@ -1,0 +1,26 @@
+AllRoad-产品与技术方案.md
+  h_80048dc44a048d 409,411,603,605-611
+contracts/events.schema.json
+  h_80048dc44a048d 89
+contracts/openapi.yaml
+  h_80048dc44a048d 4,6,9-11,28,37,78-100,114-131,171-178,243-259,325-328,420-442,605-652,862-893,981,989-1003,1042-1053,1197-1200,1210,1409-1421
+contracts/schema.sql
+  h_80048dc44a048d 2,6-9,154,200-208,230,305,364,399
+deploy/sprint1-B-migrate.sh
+  h_80048dc44a048d 45-46
+docs/design/UI-原型设计.md
+  h_80048dc44a048d 1,3-4,7-39
+docs/design/prototype-v11.html
+  h_80048dc44a048d 6,85-86,90-98,205,234-238,258-266,270,293,299,305,309,338,344,377-378,383,475,557-559,561,574-576,586-587,682,722,747,821-831,945-946,948-960,962-963,981-992,1028-1050
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "e55429e7a519323ac6b4ca11ee95aff96e1d38f5",
+  "prompts": {},
+  "humans": {
+    "h_80048dc44a048d": {
+      "author": "RunCoderHang <hang6210@qq.com>"
+    }
+  }
+}

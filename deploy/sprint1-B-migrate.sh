@@ -42,5 +42,5 @@ print("matviews:", [row[0] for row in matviews])
 print("rls_policies:", policies)
 PYCHECK
 
-echo ">>> 完成。预期：tables=23（22 业务表 + alembic_version，含 agents/skills/agent_skills/user_agent_favorites）、matviews=2、rls_policies=19。"
-echo ">>> 若缺上述表或 policies<19，请贴回错误信息。"
+echo ">>> 完成。预期（单用户 v0.7）：tables=21（20 业务表 + alembic_version）、matviews=2、rls_policies=18。"
+echo ">>> 若缺表或 policies<18，请贴回错误信息。"

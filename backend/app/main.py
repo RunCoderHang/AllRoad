@@ -6,7 +6,9 @@ from sqlalchemy import text
 
 from .config import get_settings
 from .db import engine
+from .errors import ApiError, api_error_handler
 from .redis_client import get_redis
+from .routers import auth, devices
 
 _settings = get_settings()
 
@@ -18,7 +20,10 @@ async def lifespan(app: FastAPI):
     await get_redis().aclose()
 
 
-app = FastAPI(title="AllRoad API", version="0.1.0", lifespan=lifespan)
+app = FastAPI(title="AllRoad API", version="0.7.0", lifespan=lifespan)
+app.add_exception_handler(ApiError, api_error_handler)
+app.include_router(auth.router)
+app.include_router(devices.router)
 
 
 @app.get("/healthz")

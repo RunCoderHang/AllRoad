@@ -1,0 +1,36 @@
+backend/app/deps.py
+  h_80048dc44a048d 1-36
+backend/app/errors.py
+  h_80048dc44a048d 1-26
+backend/app/main.py
+  h_80048dc44a048d 9,11,23-26
+backend/app/models.py
+  h_80048dc44a048d 1-60
+backend/app/routers/__init__.py
+  h_80048dc44a048d 1
+backend/app/routers/auth.py
+  h_80048dc44a048d 1-156
+backend/app/routers/devices.py
+  h_80048dc44a048d 1-38
+backend/app/schemas.py
+  h_80048dc44a048d 1-52
+backend/app/security.py
+  h_80048dc44a048d 1-68
+backend/requirements.txt
+  h_80048dc44a048d 9-10
+deploy/sprint1-B-migrate.sh
+  h_80048dc44a048d 45-46
+deploy/sprint1-C-verify.sh
+  h_80048dc44a048d 1-96
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "479ffdb2bdc582146328bc82239f46a881e2fac6",
+  "prompts": {},
+  "humans": {
+    "h_80048dc44a048d": {
+      "author": "RunCoderHang <hang6210@qq.com>"
+    }
+  }
+}

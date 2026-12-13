@@ -65,8 +65,7 @@ REDIS_URL=redis://127.0.0.1:6379/0
 JWT_SECRET=<随机32+字节>
 JWT_REFRESH_SECRET=<随机32+字节>
 ENCRYPTION_KEY=<AES-256 的 32 字节 base64，用于 *_enc 字段>
-ALLROAD_ADMIN_EMAIL=admin@example.com
-ALLROAD_ADMIN_PASSWORD=<初始强密码>
+# 单用户：无需预置管理员；首次在 Web「初始化」页设置唯一账号（用户名+密码）
 LOG_LEVEL=info
 CORS_ORIGINS=https://app.example.com
 ```

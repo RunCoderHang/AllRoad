@@ -56,9 +56,14 @@ def test_token_type_mismatch_rejected() -> None:
 
 
 def test_expired_token_rejected() -> None:
-    now = datetime.datetime.now(datetime.timezone.utc)
+    now = datetime.datetime.now(datetime.UTC)
     expired = jwt.encode(
-        {"sub": "11111111-1111-1111-1111-111111111111", "type": "access", "iat": now, "exp": now - datetime.timedelta(seconds=5)},
+        {
+            "sub": "11111111-1111-1111-1111-111111111111",
+            "type": "access",
+            "iat": now,
+            "exp": now - datetime.timedelta(seconds=5),
+        },
         _settings.jwt_secret,
         algorithm="HS256",
     )

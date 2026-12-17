@@ -29,7 +29,7 @@ def hash_token(token: str) -> str:
 
 
 def _now() -> datetime.datetime:
-    return datetime.datetime.now(datetime.timezone.utc)
+    return datetime.datetime.now(datetime.UTC)
 
 
 def create_access_token(user_id: uuid.UUID) -> str:

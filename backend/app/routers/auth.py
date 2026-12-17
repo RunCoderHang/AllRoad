@@ -10,7 +10,6 @@ from ..config import get_settings
 from ..deps import get_current_user, get_db, set_rls_user
 from ..errors import ApiError
 from ..models import (
-    REVOKED_DEVICE_REVOKED,
     REVOKED_PASSWORD_CHANGED,
     REVOKED_REUSE_DETECTED,
     REVOKED_ROTATED,
@@ -47,7 +46,7 @@ def _ttl_days(remember_me: bool) -> int:
 
 
 def _utcnow() -> datetime.datetime:
-    return datetime.datetime.now(datetime.timezone.utc)
+    return datetime.datetime.now(datetime.UTC)
 
 
 async def _issue_tokens(

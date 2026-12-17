@@ -1,3 +1,4 @@
+import logging
 from contextlib import asynccontextmanager
 
 from fastapi import FastAPI
@@ -11,6 +12,7 @@ from .redis_client import get_redis
 from .routers import auth, devices
 
 _settings = get_settings()
+logger = logging.getLogger("allroad")
 
 
 @asynccontextmanager
@@ -28,23 +30,22 @@ app.include_router(devices.router)
 
 @app.get("/healthz")
 async def healthz() -> JSONResponse:
-    """健康检查：确认数据库与 Redis 连通。"""
+    """健康检查：仅返回连通状态；异常详情写服务端日志，不对外回显。"""
     db_ok = False
     redis_ok = False
-    errs: list[str] = []
 
     try:
         async with engine.connect() as conn:
             await conn.execute(text("SELECT 1"))
         db_ok = True
-    except Exception as exc:  # noqa: BLE001
-        errs.append(f"db: {exc}")
+    except Exception:  # noqa: BLE001
+        logger.exception("healthz: database check failed")
 
     try:
         await get_redis().ping()
         redis_ok = True
-    except Exception as exc:  # noqa: BLE001
-        errs.append(f"redis: {exc}")
+    except Exception:  # noqa: BLE001
+        logger.exception("healthz: redis check failed")
 
     ok = db_ok and redis_ok
     return JSONResponse(
@@ -52,6 +53,5 @@ async def healthz() -> JSONResponse:
         content={
             "db": "ok" if db_ok else "down",
             "redis": "ok" if redis_ok else "down",
-            "errors": errs or None,
         },
     )

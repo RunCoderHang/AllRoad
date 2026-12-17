@@ -36,7 +36,7 @@ paths:
   /v1/auth/login:
     post:
       tags: [Auth]
-      summary: 邮箱 + 密码登录
+      summary: 用户名 + 密码登录
       security: []
       requestBody:
         required: true
@@ -130,7 +130,7 @@ paths:
           application/json:
             schema: { $ref: '#/components/schemas/ChangePasswordRequest' }
       responses:
-        '204': { description: 修改成功（服务端应使该用户其他设备的 refresh 令牌失效） }
+        '204': { description: 修改成功（吊销该用户全部会话，需重新登录） }
         '400':
           description: 当前密码错误或新密码不合规（VALIDATION_ERROR）
           content:
@@ -175,7 +175,7 @@ paths:
       parameters:
         - name: scope
           in: query
-          schema: { type: string, enum: [all, mine, team, system], default: all }
+          schema: { type: string, enum: [all, mine], default: all }
           description: 按可见性过滤（默认全部）
         - name: q
           in: query
@@ -274,7 +274,7 @@ paths:
       parameters:
         - name: scope
           in: query
-          schema: { type: string, enum: [all, mine, team, system], default: all }
+          schema: { type: string, enum: [all, mine], default: all }
       responses:
         '200':
           description: 技能列表
@@ -853,7 +853,7 @@ components:
             - AUTH_TOKEN_EXPIRED
             - AUTH_TOKEN_INVALID
             - AUTH_REFRESH_REUSED
-            - FORBIDDEN_ROLE
+            - CONFLICT
             - RESOURCE_NOT_FOUND
             - VALIDATION_ERROR
             - CONFLICT_IDEMPOTENCY

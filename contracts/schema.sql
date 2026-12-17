@@ -47,6 +47,8 @@ CREATE TABLE users (
     updated_at     timestamptz NOT NULL DEFAULT now()
 );
 COMMENT ON COLUMN users.event_seq IS '用户内全局事件序号游标；事务内 UPDATE ... RETURNING 原子分配';
+-- 单账号兜底：系统只允许一个 users 行
+CREATE UNIQUE INDEX uq_single_user ON users ((true));
 
 -- ----------------------------------------------------------------------------
 -- 设备 / 登录会话
@@ -286,6 +288,8 @@ CREATE TABLE knowledge_retrievals (
     created_at   timestamptz NOT NULL DEFAULT now()
 );
 CREATE INDEX idx_knowledge_retrievals_user ON knowledge_retrievals (user_id, created_at DESC);
+ALTER TABLE knowledge_retrievals ENABLE ROW LEVEL SECURITY;
+CREATE POLICY p_knowledge_retrievals_owner ON knowledge_retrievals USING (user_id = current_setting('app.user_id', true)::uuid);
 
 -- ----------------------------------------------------------------------------
 -- updated_at 自动维护

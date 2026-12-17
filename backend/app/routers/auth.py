@@ -2,7 +2,8 @@ import datetime
 import uuid
 
 from fastapi import APIRouter, Depends, status
-from sqlalchemy import func, select, update
+from sqlalchemy import func, select, text, update
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from ..config import get_settings
@@ -47,12 +48,13 @@ async def _issue_tokens(
     remember_me: bool,
     device_name: str | None = None,
     platform: str | None = None,
+    device_id: uuid.UUID | None = None,
+    ttl_days: int | None = None,
 ) -> TokenPair:
     # 保证本事务内已设置 RLS 会话变量，device/session 的插入才会通过行级安全
     await set_rls_user(db, user.id)
 
-    device_id: uuid.UUID | None = None
-    if device_name and platform:
+    if device_id is None and device_name and platform:
         device = Device(
             user_id=user.id,
             name=device_name,
@@ -63,7 +65,8 @@ async def _issue_tokens(
         await db.flush()
         device_id = device.id
 
-    ttl_days = _ttl_days(remember_me)
+    if ttl_days is None:
+        ttl_days = _ttl_days(remember_me)
     refresh_token = create_refresh_token(user.id, ttl_days)
     session = Session(
         user_id=user.id,
@@ -90,13 +93,19 @@ async def bootstrap_status(db: AsyncSession = Depends(get_db)) -> dict:
 
 @router.post("/auth/bootstrap", status_code=status.HTTP_201_CREATED, response_model=TokenPair)
 async def bootstrap(body: BootstrapRequest, db: AsyncSession = Depends(get_db)) -> TokenPair:
+    # 事务级咨询锁，串行化首次初始化，避免并发创建多个账号
+    await db.execute(text("SELECT pg_advisory_xact_lock(hashtext('allroad_bootstrap'))"))
     existing = await db.scalar(select(func.count()).select_from(User))
     if existing:
         raise ApiError("CONFLICT", 409, "系统已初始化，不允许再次注册")
     user = User(username=body.username, password_hash=hash_password(body.password))
-    db.add(user)
-    await db.flush()
-    await db.commit()
+    try:
+        db.add(user)
+        await db.flush()
+        await db.commit()
+    except IntegrityError as exc:
+        await db.rollback()
+        raise ApiError("CONFLICT", 409, "系统已初始化，不允许再次注册") from exc
     await db.refresh(user)
     return await _issue_tokens(db, user, remember_me=True)
 
@@ -123,10 +132,12 @@ async def refresh(body: RefreshRequest, db: AsyncSession = Depends(get_db)) -> T
         user = await db.get(User, uid)
         if user is None or user.status != "active":
             raise ApiError("AUTH_TOKEN_INVALID", 401, "用户不可用")
-        # 轮换：吊销旧 session
+        # 轮换：继承原 session 的设备与 TTL，吊销旧 session
+        old_device_id = session.device_id
+        ttl_days = max(1, round((session.expires_at - session.created_at).total_seconds() / 86400))
         session.revoked = True
         await db.commit()
-        return await _issue_tokens(db, user, remember_me=True)
+        return await _issue_tokens(db, user, remember_me=ttl_days > 7, device_id=old_device_id, ttl_days=ttl_days)
 
     # 令牌有效但对应 session 已被吊销/不存在 → 视为复用，吊销该用户全部 session
     if session is not None and session.revoked:
@@ -151,6 +162,6 @@ async def change_password(
     if not verify_password(user.password_hash, body.current_password):
         raise ApiError("VALIDATION_ERROR", 400, "当前密码错误")
     user.password_hash = hash_password(body.new_password)
-    # 改密后吊销该用户其它设备的登录会话
+    # 改密后吊销该用户全部会话（需重新登录）
     await db.execute(update(Session).where(Session.user_id == user.id, Session.revoked.is_(False)).values(revoked=True))
     await db.commit()

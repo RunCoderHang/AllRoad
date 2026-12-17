@@ -1,7 +1,8 @@
 import datetime
 import uuid
+from typing import Literal
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 
 class BootstrapRequest(BaseModel):
@@ -14,7 +15,13 @@ class LoginRequest(BaseModel):
     password: str
     remember_me: bool = False
     device_name: str | None = None
-    platform: str | None = None
+    platform: Literal["web", "cli", "ios", "macos"] | None = None
+
+    @model_validator(mode="after")
+    def _check_device_pair(self) -> "LoginRequest":
+        if (self.device_name is None) != (self.platform is None):
+            raise ValueError("device_name 与 platform 必须同时提供或同时省略")
+        return self
 
 
 class RefreshRequest(BaseModel):

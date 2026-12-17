@@ -80,3 +80,33 @@ async def test_generate_node_maps_provider_error() -> None:
         },
     )
     assert state["error"] == "MODEL_NOT_AVAILABLE"
+
+
+@pytest.mark.asyncio
+async def test_generate_node_falls_back_to_next_candidate() -> None:
+    class BoomProvider:
+        async def stream_chat(self, messages, *, model, temperature=None):  # type: ignore[no-untyped-def]
+            raise ProviderError("MODEL_NOT_AVAILABLE", "upstream 401")
+            yield  # pragma: no cover
+
+    async def emit_delta(delta: str, seq: int) -> None:
+        return None
+
+    state = await _generate_node(
+        {},
+        {
+            "configurable": {
+                "candidates": [
+                    {"provider": BoomProvider(), "model": "bad-model", "model_id": "11111111-1111-1111-1111-111111111111"},
+                    {"provider": FakeProvider(reply="备用模型回复"), "model": "good-model", "model_id": "22222222-2222-2222-2222-222222222222"},
+                ],
+                "messages": [{"role": "user", "content": "hi"}],
+                "temperature": None,
+                "emit_delta": emit_delta,
+            }
+        },
+    )
+    assert state["error"] is None
+    assert state["reply"] == "备用模型回复"
+    assert state["model"] == "good-model"
+    assert state["model_id"] == "22222222-2222-2222-2222-222222222222"

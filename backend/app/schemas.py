@@ -2,7 +2,7 @@ import datetime
 import uuid
 from typing import Literal
 
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 
 class BootstrapRequest(BaseModel):
@@ -107,3 +107,121 @@ class SendMessageRequest(BaseModel):
     content: str = Field(min_length=1, max_length=100000)
     model_id: uuid.UUID | None = None
     reply_to: uuid.UUID | None = None
+
+
+# ---------------- Providers / Models / Bindings ----------------
+
+
+class ProviderOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: uuid.UUID
+    type: str
+    label: str | None = None
+    base_url: str
+    enabled: bool
+    has_credentials: bool
+
+
+class CreateProviderRequest(BaseModel):
+    type: str = Field(min_length=1, max_length=50)
+    base_url: str = Field(min_length=1, max_length=500)
+    credentials: str = Field(min_length=1, max_length=500)
+    label: str | None = Field(default=None, max_length=200)
+    enabled: bool = True
+
+    @field_validator("base_url")
+    @classmethod
+    def _check_base_url(cls, v: str) -> str:
+        v = v.strip()
+        if not (v.startswith("http://") or v.startswith("https://")):
+            raise ValueError("base_url 必须以 http:// 或 https:// 开头")
+        return v.rstrip("/")
+
+
+class UpdateProviderRequest(BaseModel):
+    type: str | None = Field(default=None, min_length=1, max_length=50)
+    base_url: str | None = Field(default=None, min_length=1, max_length=500)
+    credentials: str | None = Field(default=None, min_length=1, max_length=500)
+    label: str | None = Field(default=None, max_length=200)
+    enabled: bool | None = None
+
+    @field_validator("base_url")
+    @classmethod
+    def _check_base_url(cls, v: str | None) -> str | None:
+        if v is None:
+            return None
+        v = v.strip()
+        if not (v.startswith("http://") or v.startswith("https://")):
+            raise ValueError("base_url 必须以 http:// 或 https:// 开头")
+        return v.rstrip("/")
+
+
+class TestResult(BaseModel):
+    ok: bool
+    latency_ms: int | None = None
+    detail: str | None = None
+
+
+class ModelOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: uuid.UUID
+    provider_id: uuid.UUID
+    model_key: str
+    display_name: str | None = None
+    capabilities: list[str] = Field(default_factory=list)
+    ctx_len: int | None = None
+    enabled: bool
+
+
+_CAPABILITY = Literal["chat", "embedding", "vision", "tool_calling", "long_context"]
+
+
+class CreateModelRequest(BaseModel):
+    provider_id: uuid.UUID
+    model_key: str = Field(min_length=1, max_length=200)
+    display_name: str | None = Field(default=None, max_length=200)
+    capabilities: list[_CAPABILITY] = Field(default_factory=list)
+    ctx_len: int | None = Field(default=None, ge=1)
+    enabled: bool = True
+    price_in: float | None = Field(default=None, ge=0)
+    price_out: float | None = Field(default=None, ge=0)
+
+
+class UpdateModelRequest(BaseModel):
+    model_key: str | None = Field(default=None, min_length=1, max_length=200)
+    display_name: str | None = Field(default=None, max_length=200)
+    capabilities: list[_CAPABILITY] | None = None
+    ctx_len: int | None = Field(default=None, ge=1)
+    enabled: bool | None = None
+    price_in: float | None = Field(default=None, ge=0)
+    price_out: float | None = Field(default=None, ge=0)
+
+
+class AvailableModelOut(BaseModel):
+    id: uuid.UUID
+    display_name: str | None = None
+    provider_label: str | None = None
+    capabilities: list[str] = Field(default_factory=list)
+
+
+_PURPOSE = Literal["main", "title", "summary", "memory_extract", "embedding", "tool_plan"]
+
+
+class ModelBindingIn(BaseModel):
+    purpose: _PURPOSE
+    model_id: uuid.UUID
+    fallback_ids: list[uuid.UUID] = Field(default_factory=list)
+    params: dict = Field(default_factory=dict)
+
+
+class ModelBindingOut(BaseModel):
+    purpose: str
+    model_id: uuid.UUID
+    fallback_ids: list[uuid.UUID] = Field(default_factory=list)
+    params: dict = Field(default_factory=dict)
+
+
+class UpsertBindingsRequest(BaseModel):
+    bindings: list[ModelBindingIn]

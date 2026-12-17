@@ -14,7 +14,7 @@ python -m pip install -q -r requirements.txt -i https://pypi.tuna.tsinghua.edu.c
 
 echo ">>> 启动服务进行 Epic F 验收 ..."
 # 关闭模型，避免 Agent 回合干扰事件断言（E 阶段已单独覆盖）
-LLM_BASE_URL="" LLM_API_KEY="" LLM_MODEL="" uvicorn app.main:app --host 127.0.0.1 --port 8000 >/tmp/allroad_F.log 2>&1 &
+LLM_ENABLED=false LLM_BASE_URL="" LLM_API_KEY="" LLM_MODEL="" uvicorn app.main:app --host 127.0.0.1 --port 8000 >/tmp/allroad_F.log 2>&1 &
 UVPID=$!
 trap 'kill "$UVPID" 2>/dev/null || true' EXIT
 sleep 3

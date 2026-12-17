@@ -9,7 +9,7 @@ from sqlalchemy import func, select, text, tuple_
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from ..agent.runner import run_agent_turn
+from ..agent.runner import is_generating, run_agent_turn
 from ..deps import get_current_user, get_db, set_rls_user
 from ..errors import ApiError
 from ..events import append_event, mark_delivered, publish_event
@@ -264,6 +264,8 @@ async def send_message(
     msg_metadata: dict = {}
     if body.reply_to is not None:
         msg_metadata["reply_to"] = str(body.reply_to)
+    if body.model_id is not None:
+        msg_metadata["model_id"] = str(body.model_id)
     msg = Message(
         conversation_id=id,
         user_id=user.id,
@@ -320,3 +322,40 @@ async def send_message(
         await mark_delivered(db, envelope["id"])
     background_tasks.add_task(run_agent_turn, user_id=user.id, conversation_id=id)
     return out
+
+
+@router.post(
+    "/conversations/{id}/messages/{message_id}/regenerate",
+    status_code=status.HTTP_202_ACCEPTED,
+    response_model=MessageOut,
+    tags=["Messages"],
+)
+async def regenerate_message(
+    id: uuid.UUID,
+    message_id: uuid.UUID,
+    background_tasks: BackgroundTasks,
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> JSONResponse:
+    """重新生成指定助手消息：移除旧助手消息并后台重新触发 Agent，结果经 WS 推送。"""
+    conv = await _get_conversation(db, user, id, for_update=True)
+    msg = await db.scalar(
+        select(Message).where(
+            Message.id == message_id,
+            Message.conversation_id == id,
+            Message.user_id == user.id,
+        )
+    )
+    if msg is None:
+        raise ApiError("RESOURCE_NOT_FOUND", 404, "消息不存在")
+    if msg.role != "assistant":
+        raise ApiError("VALIDATION_ERROR", 422, "只能重新生成助手消息")
+    if await is_generating(id):
+        raise ApiError("CONFLICT", 409, "该会话已有进行中的生成任务")
+
+    old = _message_out(msg)
+    await db.delete(msg)
+    conv.updated_at = _utcnow()
+    await db.commit()
+    background_tasks.add_task(run_agent_turn, user_id=user.id, conversation_id=id)
+    return JSONResponse(status_code=status.HTTP_202_ACCEPTED, content=old.model_dump(mode="json"))

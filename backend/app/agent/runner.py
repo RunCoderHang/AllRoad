@@ -1,4 +1,4 @@
-"""Agent 对话闭环（LangGraph 最小图）：组装上下文 → 流式调模型 → 落库 assistant + usage + Outbox 事件。
+"""Agent 对话闭环（LangGraph 最小图）：组装上下文 → 流式调模型（支持 fallback）→ 落库 assistant + usage + Outbox。
 
 事件：
 - agent.status（瞬态，seq=0）：thinking / done / error
@@ -13,15 +13,17 @@ from typing import Any, TypedDict
 
 from langchain_core.runnables import RunnableConfig
 from langgraph.graph import END, START, StateGraph
-from sqlalchemy import func, select
+from sqlalchemy import func, select, text
 
 from ..config import get_settings
 from ..db import SessionLocal
 from ..deps import set_rls_user
 from ..events import append_event, make_envelope, mark_delivered, publish_event
 from ..models import Conversation, Message, UsageRecord
+from ..redis_client import get_redis
 from .context import DEFAULT_SYSTEM_PROMPT, build_context
-from .providers import ChatProvider, ProviderError, build_default_provider
+from .model_router import resolve_model_chain
+from .providers import ChatProvider, ProviderError
 
 logger = logging.getLogger("allroad")
 
@@ -30,36 +32,81 @@ class AgentState(TypedDict, total=False):
     reply: str
     usage: dict[str, int]
     error: str | None
+    model: str
+    model_id: str | None
+
+
+def _generation_lock_key(conversation_id: uuid.UUID) -> str:
+    return f"allroad:gen:{conversation_id}"
+
+
+async def is_generating(conversation_id: uuid.UUID) -> bool:
+    """该会话是否有进行中的生成任务（Redis 标记，供 regenerate 冲突检测）。"""
+    try:
+        return bool(await get_redis().exists(_generation_lock_key(conversation_id)))
+    except Exception:  # noqa: BLE001
+        logger.exception("check generation lock failed")
+        return False
 
 
 async def _generate_node(state: AgentState, config: RunnableConfig) -> dict[str, Any]:
     cfg = config["configurable"]
-    provider: ChatProvider = cfg["provider"]
-    model: str = cfg["model"]
     messages: list[dict[str, str]] = cfg["messages"]
     temperature: float | None = cfg.get("temperature")
     emit_delta: Callable[[str, int], Awaitable[None]] = cfg["emit_delta"]
+    # 候选模型链：优先 candidates（多模型 + fallback），兼容单 provider/model 注入
+    candidates: list[dict[str, Any]] = list(cfg.get("candidates") or [])
+    if not candidates:
+        candidates = [
+            {
+                "provider": cfg["provider"],
+                "model": cfg["model"],
+                "model_id": cfg.get("model_id"),
+            }
+        ]
 
     parts: list[str] = []
-    usage = {"prompt_tokens": 0, "completion_tokens": 0}
     chunk_index = 0
-    try:
-        async for chunk in provider.stream_chat(messages, model=model, temperature=temperature):
-            if chunk.delta:
-                parts.append(chunk.delta)
-                chunk_index += 1
-                await emit_delta(chunk.delta, chunk_index)
-            if chunk.prompt_tokens is not None:
-                usage["prompt_tokens"] = int(chunk.prompt_tokens)
-            if chunk.completion_tokens is not None:
-                usage["completion_tokens"] = int(chunk.completion_tokens)
-    except ProviderError as exc:
-        logger.warning("agent generate failed: code=%s detail=%s", exc.code, exc)
-        return {"error": exc.code or "MODEL_NOT_AVAILABLE", "reply": "".join(parts), "usage": usage}
-    except Exception:  # noqa: BLE001
-        logger.exception("agent generate unexpected error")
-        return {"error": "MODEL_NOT_AVAILABLE", "reply": "".join(parts), "usage": usage}
-    return {"reply": "".join(parts), "usage": usage, "error": None}
+    last_error: str | None = None
+    for candidate in candidates:
+        provider: ChatProvider = candidate["provider"]
+        model_key: str = candidate["model"]
+        usage = {"prompt_tokens": 0, "completion_tokens": 0}
+        try:
+            async for chunk in provider.stream_chat(messages, model=model_key, temperature=temperature):
+                if chunk.delta:
+                    parts.append(chunk.delta)
+                    chunk_index += 1
+                    await emit_delta(chunk.delta, chunk_index)
+                if chunk.prompt_tokens is not None:
+                    usage["prompt_tokens"] = int(chunk.prompt_tokens)
+                if chunk.completion_tokens is not None:
+                    usage["completion_tokens"] = int(chunk.completion_tokens)
+        except ProviderError as exc:
+            last_error = exc.code or "MODEL_NOT_AVAILABLE"
+            logger.warning("model candidate failed: model=%s code=%s detail=%s", model_key, exc.code, exc)
+            if parts:
+                break  # 已输出部分内容，无法再切换候选
+            continue
+        except Exception:  # noqa: BLE001
+            last_error = "MODEL_NOT_AVAILABLE"
+            logger.exception("model candidate unexpected error: model=%s", model_key)
+            if parts:
+                break
+            continue
+        return {
+            "reply": "".join(parts),
+            "usage": usage,
+            "error": None,
+            "model": model_key,
+            "model_id": str(candidate["model_id"]) if candidate.get("model_id") else None,
+        }
+
+    return {
+        "reply": "".join(parts),
+        "usage": {"prompt_tokens": 0, "completion_tokens": 0},
+        "error": last_error or "MODEL_NOT_AVAILABLE",
+    }
 
 
 async def _persist_node(state: AgentState, config: RunnableConfig) -> dict[str, Any]:
@@ -70,7 +117,9 @@ async def _persist_node(state: AgentState, config: RunnableConfig) -> dict[str, 
     user_id: uuid.UUID = cfg["user_id"]
     conversation_id: uuid.UUID = cfg["conversation_id"]
     assistant_id: uuid.UUID = cfg["assistant_message_id"]
-    model: str = cfg["model"]
+    model_key: str = state.get("model") or cfg.get("model") or ""
+    raw_model_id = state.get("model_id")
+    model_id: uuid.UUID | None = uuid.UUID(raw_model_id) if raw_model_id else None
     publish: Callable[[dict], Awaitable[None]] = cfg["publish"]
 
     reply = state.get("reply") or ""
@@ -87,7 +136,7 @@ async def _persist_node(state: AgentState, config: RunnableConfig) -> dict[str, 
         select(func.coalesce(func.max(Message.seq), 0)).where(Message.conversation_id == conversation_id)
     )
     now = datetime.datetime.now(datetime.UTC)
-    metadata = {"model": model, "usage": usage}
+    metadata = {"model": model_key, "usage": usage}
     msg = Message(
         id=assistant_id,
         conversation_id=conversation_id,
@@ -102,7 +151,7 @@ async def _persist_node(state: AgentState, config: RunnableConfig) -> dict[str, 
     db.add(
         UsageRecord(
             user_id=user_id,
-            model_id=None,
+            model_id=model_id,
             conversation_id=conversation_id,
             purpose="main",
             prompt_tokens=int(usage.get("prompt_tokens", 0)),
@@ -148,8 +197,6 @@ def get_agent_graph() -> Any:
 
 async def _load_system_prompt(db: Any, user_id: uuid.UUID, agent_id: uuid.UUID | None) -> str:
     if agent_id is not None:
-        from sqlalchemy import text
-
         prompt = await db.scalar(
             text("SELECT system_prompt FROM agents WHERE id = :id AND owner_user_id = :uid"),
             {"id": agent_id, "uid": user_id},
@@ -159,6 +206,21 @@ async def _load_system_prompt(db: Any, user_id: uuid.UUID, agent_id: uuid.UUID |
     return DEFAULT_SYSTEM_PROMPT
 
 
+async def _resolve_override_model_id(conv: Conversation, rows: list[Message]) -> uuid.UUID | None:
+    """本次回合的模型覆盖：最后一条用户消息 metadata.model_id 优先，其次会话 model_id。"""
+    override: uuid.UUID | None = conv.model_id
+    for m in reversed(rows):
+        if m.role == "user":
+            raw = (m.msg_metadata or {}).get("model_id")
+            if raw:
+                try:
+                    override = uuid.UUID(str(raw))
+                except ValueError:
+                    pass
+            break
+    return override
+
+
 async def run_agent_turn(
     *,
     user_id: uuid.UUID,
@@ -166,8 +228,37 @@ async def run_agent_turn(
     provider: ChatProvider | None = None,
     model: str | None = None,
 ) -> None:
-    """一次对话回合：读取历史 → 调模型（流式）→ 落库 assistant 消息 + usage + 事件。"""
+    """一次对话回合：读取历史 → 解析模型链 → 流式生成 → 落库 assistant 消息 + usage + 事件。"""
     settings = get_settings()
+    lock_key = _generation_lock_key(conversation_id)
+    try:
+        await get_redis().set(lock_key, "1", ex=120)
+    except Exception:  # noqa: BLE001
+        logger.exception("set generation lock failed")
+
+    try:
+        await _run_turn(
+            settings=settings,
+            user_id=user_id,
+            conversation_id=conversation_id,
+            provider=provider,
+            model=model,
+        )
+    finally:
+        try:
+            await get_redis().delete(lock_key)
+        except Exception:  # noqa: BLE001
+            logger.exception("delete generation lock failed")
+
+
+async def _run_turn(
+    *,
+    settings: Any,
+    user_id: uuid.UUID,
+    conversation_id: uuid.UUID,
+    provider: ChatProvider | None,
+    model: str | None,
+) -> None:
     async with SessionLocal() as db:
         await set_rls_user(db, user_id)
         conv = await db.scalar(
@@ -216,16 +307,23 @@ async def run_agent_turn(
                 ),
             )
 
-        try:
-            if provider is None:
-                active_provider, model_name = build_default_provider(settings)
-            else:
-                active_provider = provider
-                model_name = model or settings.llm_model or "fake"
-        except ProviderError as exc:
-            logger.warning("agent turn skipped: %s", exc)
-            await emit_status("error", exc.code or "MODEL_NOT_AVAILABLE")
-            return
+        if provider is not None:
+            candidates: list[dict[str, Any]] = [
+                {"provider": provider, "model": model or settings.llm_model or "fake", "model_id": None}
+            ]
+        else:
+            override_id = await _resolve_override_model_id(conv, rows)
+            try:
+                chain = await resolve_model_chain(
+                    db, user_id, override_model_id=override_id, settings=settings
+                )
+            except ProviderError as exc:
+                logger.warning("agent turn skipped: %s", exc)
+                await emit_status("error", exc.code or "MODEL_NOT_AVAILABLE")
+                return
+            candidates = [
+                {"provider": rm.provider, "model": rm.model_key, "model_id": rm.model_id} for rm in chain
+            ]
 
         async def publish_persisted(envelope: dict) -> None:
             if await publish_event(user_id, envelope):
@@ -241,8 +339,8 @@ async def run_agent_turn(
                         "user_id": user_id,
                         "conversation_id": conversation_id,
                         "assistant_message_id": assistant_id,
-                        "provider": active_provider,
-                        "model": model_name,
+                        "candidates": candidates,
+                        "model": candidates[0]["model"],
                         "messages": messages,
                         "temperature": settings.llm_temperature,
                         "emit_delta": emit_delta,

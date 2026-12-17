@@ -5,4 +5,4 @@ os.environ.setdefault("DATABASE_URL", "postgresql+psycopg://allroad:allroad@127.
 os.environ.setdefault("REDIS_URL", "redis://127.0.0.1:6379/0")
 os.environ.setdefault("JWT_SECRET", "test-jwt-secret-0123456789abcdef")
 os.environ.setdefault("JWT_REFRESH_SECRET", "test-jwt-refresh-secret-0123456789")
-os.environ.setdefault("ENCRYPTION_KEY", "dGVzdC1lbmNyeXB0aW9uLWtleS0wMTIzNDU2Nzg=")
+os.environ.setdefault("ENCRYPTION_KEY", "MDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3ODlhYmNkZWY=")

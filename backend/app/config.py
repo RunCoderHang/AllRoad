@@ -25,6 +25,7 @@ class Settings(BaseSettings):
     llm_timeout_seconds: float = 60.0
     llm_temperature: float | None = None
     llm_context_messages: int = 40  # 组装上下文时最多带入的历史消息条数
+    llm_enabled: bool = True  # false 时关闭所有模型调用（验收脚本隔离 Agent 用）
 
 
 @lru_cache

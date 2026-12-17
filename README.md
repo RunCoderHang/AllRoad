@@ -51,6 +51,7 @@ SMOKE_USER=allroad SMOKE_PASS='***' bash deploy/sprint1-C-verify.sh   # Epic C �
 SMOKE_USER=allroad SMOKE_PASS='***' bash deploy/sprint1-D-verify.sh   # Epic D 冒烟验收（会话/消息/幂等/Outbox）
 SMOKE_USER=allroad SMOKE_PASS='***' bash deploy/sprint1-E-verify.sh   # Epic E 冒烟验收（真实模型对话/WS 流式/usage）
 SMOKE_USER=allroad SMOKE_PASS='***' bash deploy/sprint1-F-verify.sh   # Epic F 冒烟验收（Outbox Relay/presence/事件）
+SMOKE_USER=allroad SMOKE_PASS='***' bash deploy/sprint1-G-verify.sh   # Epic G 冒烟验收（多模型 CRUD/绑定/fallback/regenerate）
 ```
 
 ## 常驻服务（systemd）
@@ -73,6 +74,11 @@ systemctl status allroad-api
 - Conversations：`GET/POST /v1/conversations`、`GET/PATCH /v1/conversations/{id}`（游标分页 `(updated_at,id)` keyset）
 - Messages：`GET /v1/conversations/{id}/messages?after_seq=&limit=`、`POST /v1/conversations/{id}/messages`（`Idempotency-Key` 幂等 24h；同事务写 `event_log` Outbox；后台触发 Agent 回合）
 - Agent：`POST` 消息后后台执行 LangGraph 最小图（组装上下文 → OpenAI 兼容流式 → 落库 assistant 消息 + `usage_records` + `message.created` 事件）
+- Providers：`GET/POST /v1/providers`、`PATCH/DELETE /v1/providers/{id}`、`POST /v1/providers/{id}/test`（密钥 AES-256-GCM 加密存储，只返回 `has_credentials`）
+- Models：`GET/POST /v1/models`、`PATCH/DELETE /v1/models/{id}`、`GET /v1/models/available`
+- ModelBindings：`GET/PUT /v1/model-bindings`（批量覆盖；`main` 绑定 + `fallback_ids` 组成模型链）
+- Messages：`POST /v1/conversations/{id}/messages/{message_id}/regenerate`（移除旧助手消息并重新生成）
+- 模型解析顺序：消息级 `model_id` 覆盖 → 会话 `model_id` → `model-bindings.main` → `fallback_ids` → `.env` 默认模型兜底；`LLM_ENABLED=false` 可整体关闭模型调用（验收隔离用）
 - 实时：`WS /v1/stream?token=<access_token>&cursor=<last_seen_seq>`（`event_log` 回放 + Redis Pub/Sub 广播 + 心跳）
   - 持久事件 `message.created` / `conversation.updated` 带用户内 seq；瞬态 `message.delta` / `agent.status` / `device.presence` 信封 seq=0、不参与回放
   - Outbox Relay 后台每 1s 轮询 `event_log.delivered_at IS NULL`（宽限 1s）兜底重投；直发成功即回填 `delivered_at`

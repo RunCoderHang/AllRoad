@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 set -euo pipefail
-# AllRoad M1 · Epic C 验收：用户名登录 + 首次初始化(bootstrap) + 刷新轮换 + 设备
+# AllRoad M1 · Epic C 验收：用户名登录 + 首次初始化(bootstrap) + 刷新轮换 + 设备 + 统一错误结构
 # 用法（服务器仓库目录）：SMOKE_USER=allroad SMOKE_PASS=allroad-test-pass bash deploy/sprint1-C-verify.sh
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
@@ -55,6 +55,13 @@ def req(method, path, body=None, token=None, expect=None):
     return obj
 
 
+def login(**extra):
+    body = {"username": USER, "password": PASS}
+    body.update(extra)
+    tokens = req("POST", "/v1/auth/login", body, expect=200)
+    return tokens["access_token"], tokens["refresh_token"]
+
+
 # 1) 健康 + 初始化状态
 req("GET", "/healthz", expect=200)
 status = req("GET", "/v1/auth/bootstrap-status", expect=200)
@@ -63,32 +70,54 @@ print("   initialized =", status.get("initialized"))
 # 2) 首次初始化（仅在未初始化时）
 if not status.get("initialized"):
     req("POST", "/v1/auth/bootstrap", {"username": USER, "password": PASS}, expect=201)
-    # 再次初始化应被拒绝（409）
-    req("POST", "/v1/auth/bootstrap", {"username": USER, "password": PASS}, expect=409)
+    # 再次初始化应被拒绝（409 CONFLICT）
+    again = req("POST", "/v1/auth/bootstrap", {"username": USER, "password": PASS}, expect=409)
+    assert again.get("code") == "CONFLICT", again
 
-# 3) 登录
-tokens = req("POST", "/v1/auth/login", {"username": USER, "password": PASS, "remember_me": True}, expect=200)
-access, refresh = tokens["access_token"], tokens["refresh_token"]
+# 3) 统一错误结构：422 / 404
+bad = req("POST", "/v1/auth/login", {"username": USER, "password": PASS, "device_name": "only-name"}, expect=422)
+assert bad.get("code") == "VALIDATION_ERROR" and "errors" in (bad.get("details") or {}), bad
+bad = req(
+    "POST", "/v1/auth/login",
+    {"username": USER, "password": PASS, "device_name": "dev", "platform": "windows"}, expect=422,
+)
+assert bad.get("code") == "VALIDATION_ERROR", bad
+nf = req("GET", "/v1/does-not-exist", expect=404)
+assert nf.get("code") == "RESOURCE_NOT_FOUND", nf
 
-# 4) 当前用户
-me = req("GET", "/v1/me", token=access, expect=200)
+# 4) 登录（B：不带设备信息，用于验证不被误伤）
+access_b, refresh_b = login()
+me = req("GET", "/v1/me", token=access_b, expect=200)
 assert me.get("username") == USER, me
 print("   /me.username =", me.get("username"))
 
-# 5) 设备列表（无设备时应为空数组）
-devices = req("GET", "/v1/devices", token=access, expect=200)
-assert isinstance(devices, list), devices
-print("   devices =", devices)
+# 5) 登录（A：带设备信息）+ 刷新应继承设备
+access_a, refresh_a = login(device_name="smoke-cli", platform="cli", remember_me=False)
+a2 = req("POST", "/v1/auth/refresh", {"refresh_token": refresh_a}, expect=200)
+devices = req("GET", "/v1/devices", token=a2["access_token"], expect=200)
+mine = [d for d in devices if d.get("name") == "smoke-cli" and not d.get("revoked")]
+assert mine, devices
+device_id = mine[0]["id"]
+print("   device =", device_id)
 
-# 6) 刷新轮换
-new_tokens = req("POST", "/v1/auth/refresh", {"refresh_token": refresh}, expect=200)
-# 7) 旧 refresh 复用 → 401 AUTH_REFRESH_REUSED
-bad = req("POST", "/v1/auth/refresh", {"refresh_token": refresh}, expect=401)
-assert bad.get("code") == "AUTH_REFRESH_REUSED", bad
+# 6) 吊销设备 → 该设备 refresh 失效（AUTH_TOKEN_INVALID），且不牵连 B
+req("DELETE", f"/v1/devices/{device_id}", token=a2["access_token"], expect=204)
+revoked_a = req("POST", "/v1/auth/refresh", {"refresh_token": a2["refresh_token"]}, expect=401)
+assert revoked_a.get("code") == "AUTH_TOKEN_INVALID", revoked_a
+b2 = req("POST", "/v1/auth/refresh", {"refresh_token": refresh_b}, expect=200)
 
-# 8) 改密（改为同一密码，验证接口并吊销会话；可重复运行）
-req("PUT", "/v1/me/password", {"current_password": PASS, "new_password": PASS},
-    token=new_tokens["access_token"], expect=204)
+# 7) 轮换出的旧 refresh 复用 → AUTH_REFRESH_REUSED（全量吊销）
+reused = req("POST", "/v1/auth/refresh", {"refresh_token": refresh_b}, expect=401)
+assert reused.get("code") == "AUTH_REFRESH_REUSED", reused
+
+# 8) 改密（改为同一密码，验证接口并吊销全部会话；可重复运行）
+c1 = req("POST", "/v1/auth/login", {"username": USER, "password": PASS}, expect=200)
+c2 = req("POST", "/v1/auth/refresh", {"refresh_token": c1["refresh_token"]}, expect=200)
+req(
+    "PUT", "/v1/me/password",
+    {"current_password": PASS, "new_password": PASS},
+    token=c2["access_token"], expect=204,
+)
 
 print("ALL EPIC C CHECKS PASSED")
 PY

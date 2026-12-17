@@ -71,6 +71,8 @@ CREATE TABLE sessions (
     refresh_token_hash text        NOT NULL,
     expires_at         timestamptz NOT NULL,
     revoked            boolean     NOT NULL DEFAULT false,
+    revoked_reason     text,       -- NULL=有效；rotated/device_revoked/password_changed/reuse_detected
+    ttl_days           integer     NOT NULL DEFAULT 1,  -- 签发时使用的 refresh TTL（天），轮换时继承
     created_at         timestamptz NOT NULL DEFAULT now()
 );
 CREATE UNIQUE INDEX idx_sessions_token ON sessions (refresh_token_hash);

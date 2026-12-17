@@ -9,7 +9,15 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from ..config import get_settings
 from ..deps import get_current_user, get_db, set_rls_user
 from ..errors import ApiError
-from ..models import Device, Session, User
+from ..models import (
+    REVOKED_DEVICE_REVOKED,
+    REVOKED_PASSWORD_CHANGED,
+    REVOKED_REUSE_DETECTED,
+    REVOKED_ROTATED,
+    Device,
+    Session,
+    User,
+)
 from ..schemas import (
     BootstrapRequest,
     ChangePasswordRequest,
@@ -50,6 +58,7 @@ async def _issue_tokens(
     platform: str | None = None,
     device_id: uuid.UUID | None = None,
     ttl_days: int | None = None,
+    commit: bool = True,
 ) -> TokenPair:
     # 保证本事务内已设置 RLS 会话变量，device/session 的插入才会通过行级安全
     await set_rls_user(db, user.id)
@@ -73,9 +82,13 @@ async def _issue_tokens(
         device_id=device_id,
         refresh_token_hash=hash_token(refresh_token),
         expires_at=_utcnow() + datetime.timedelta(days=ttl_days),
+        ttl_days=ttl_days,
     )
     db.add(session)
-    await db.commit()
+    if commit:
+        await db.commit()
+    else:
+        await db.flush()
 
     access_token = create_access_token(user.id)
     return TokenPair(
@@ -98,16 +111,17 @@ async def bootstrap(body: BootstrapRequest, db: AsyncSession = Depends(get_db)) 
     existing = await db.scalar(select(func.count()).select_from(User))
     if existing:
         raise ApiError("CONFLICT", 409, "系统已初始化，不允许再次注册")
-    user = User(username=body.username, password_hash=hash_password(body.password))
     try:
+        # 建账号 + 签发首个会话放在同一事务内：要么都成功，要么都不落库
+        user = User(username=body.username, password_hash=hash_password(body.password))
         db.add(user)
         await db.flush()
+        tokens = await _issue_tokens(db, user, remember_me=True, commit=False)
         await db.commit()
     except IntegrityError as exc:
         await db.rollback()
         raise ApiError("CONFLICT", 409, "系统已初始化，不允许再次注册") from exc
-    await db.refresh(user)
-    return await _issue_tokens(db, user, remember_me=True)
+    return tokens
 
 
 @router.post("/auth/login", response_model=TokenPair)
@@ -132,19 +146,30 @@ async def refresh(body: RefreshRequest, db: AsyncSession = Depends(get_db)) -> T
         user = await db.get(User, uid)
         if user is None or user.status != "active":
             raise ApiError("AUTH_TOKEN_INVALID", 401, "用户不可用")
-        # 轮换：继承原 session 的设备与 TTL，吊销旧 session
+        # 轮换：继承原 session 的设备与 TTL，旧 session 标记为 rotated
         old_device_id = session.device_id
-        ttl_days = max(1, round((session.expires_at - session.created_at).total_seconds() / 86400))
+        ttl_days = session.ttl_days or max(
+            1, round((session.expires_at - session.created_at).total_seconds() / 86400)
+        )
         session.revoked = True
-        await db.commit()
-        return await _issue_tokens(db, user, remember_me=ttl_days > 7, device_id=old_device_id, ttl_days=ttl_days)
+        session.revoked_reason = REVOKED_ROTATED
+        await db.flush()
+        # 同一事务内完成「吊销旧会话 + 签发新会话」
+        return await _issue_tokens(db, user, remember_me=False, device_id=old_device_id, ttl_days=ttl_days)
 
-    # 令牌有效但对应 session 已被吊销/不存在 → 视为复用，吊销该用户全部 session
-    if session is not None and session.revoked:
+    # 仅「轮换出的旧令牌」被再次使用才视为泄露，触发全量吊销
+    if session is not None and session.revoked_reason == REVOKED_ROTATED:
         await db.execute(
-            update(Session).where(Session.user_id == uid, Session.revoked.is_(False)).values(revoked=True)
+            update(Session)
+            .where(Session.user_id == uid, Session.revoked.is_(False))
+            .values(revoked=True, revoked_reason=REVOKED_REUSE_DETECTED)
         )
         await db.commit()
+        raise ApiError("AUTH_REFRESH_REUSED", 401, "刷新令牌无效或已被复用")
+
+    # 登出 / 设备被吊销 / 改密导致的正常失效：只拒绝，不牵连其它设备
+    if session is not None:
+        raise ApiError("AUTH_TOKEN_INVALID", 401, "刷新令牌已失效，请重新登录")
     raise ApiError("AUTH_REFRESH_REUSED", 401, "刷新令牌无效或已被复用")
 
 
@@ -163,5 +188,9 @@ async def change_password(
         raise ApiError("VALIDATION_ERROR", 400, "当前密码错误")
     user.password_hash = hash_password(body.new_password)
     # 改密后吊销该用户全部会话（需重新登录）
-    await db.execute(update(Session).where(Session.user_id == user.id, Session.revoked.is_(False)).values(revoked=True))
+    await db.execute(
+        update(Session)
+        .where(Session.user_id == user.id, Session.revoked.is_(False))
+        .values(revoked=True, revoked_reason=REVOKED_PASSWORD_CHANGED)
+    )
     await db.commit()

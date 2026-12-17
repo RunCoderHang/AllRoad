@@ -140,7 +140,7 @@ Agent 核心（Python，中枢单内核）LangGraph 编排 · 多智能体/技�
 
 20 张业务表：`users`(username,无 role/email)、`devices`、`sessions`、`model_providers`、`models`、`model_bindings`、`agents`(无 visibility)、`skills`(无 visibility)、`agent_skills`、`user_agent_favorites`、`conversations`、`messages`(含 metadata)、`event_log`、`tasks`、`tool_runs`、`memories`、`knowledge_connectors`(owner_user_id)、`knowledge_retrievals`、`idempotency_keys`、`usage_records` + 物化视图 2 个。
 **已删除**：`invitations`、`audit_logs`；枚举 `user_role/connector_visibility/visibility_scope`。
-RLS：按 `user_id/owner_user_id = app.user_id` 过滤（18 条策略）。
+RLS：按 `user_id/owner_user_id = app.user_id` 过滤（19 条策略）。
 
 ---
 

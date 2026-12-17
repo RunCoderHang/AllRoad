@@ -52,7 +52,7 @@ users 1 ──< event_log / tasks / tool_runs / memories / usage_records
 > 已删除：`invitations`、`audit_logs`；枚举 `user_role/connector_visibility/visibility_scope`。
 
 ### 2.4 RLS
-`SET LOCAL app.user_id`；策略统一 `user_id/owner_user_id = current_setting('app.user_id')`。**18 条策略**（含 agents/skills/agent_skills 的 owner 读；`knowledge_retrievals` 由迁移 0002 补齐）。
+`SET LOCAL app.user_id`；策略统一 `user_id/owner_user_id = current_setting('app.user_id')`。**19 条策略**（含 agents/skills/agent_skills 的 owner 读、`knowledge_retrievals`；其中 0002 为老库补齐，schema.sql 同步已含）。
 
 ---
 
@@ -74,7 +74,8 @@ users 1 ──< event_log / tasks / tool_runs / memories / usage_records
 
 ## 5. 迁移
 - `0001_initial_schema`：读取 `contracts/schema.sql` 建全部对象。
-- `0002_single_user_guards`（拟）：`uq_single_user` 唯一索引、`knowledge_retrievals` RLS（幂等 DDL），修正 bootstrap 并发与缺 RLS。
+- `0002_single_user_guards`（已落地）：`uq_single_user` 唯一索引、`knowledge_retrievals` RLS（幂等 DDL），修正 bootstrap 并发与缺 RLS。
+- `0003_session_revocation_ttl`（已落地）：`sessions.revoked_reason`（rotated/device_revoked/password_changed/reuse_detected）与 `sessions.ttl_days`；仅 `rotated` 旧令牌触发复用检测全量吊销，轮换时 TTL 直接继承。
 - **注意**：0001 依赖 `contracts/schema.sql`（仓库需包含 contracts/）；后续建议将 DDL 内联或随迁移分发以自包含。
 
 ---

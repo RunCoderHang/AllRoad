@@ -2,12 +2,20 @@ import logging
 from contextlib import asynccontextmanager
 
 from fastapi import FastAPI
+from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from sqlalchemy import text
+from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from .config import get_settings
 from .db import engine
-from .errors import ApiError, api_error_handler
+from .errors import (
+    ApiError,
+    api_error_handler,
+    http_exception_handler,
+    unhandled_exception_handler,
+    validation_error_handler,
+)
 from .redis_client import get_redis
 from .routers import auth, devices
 
@@ -15,8 +23,14 @@ _settings = get_settings()
 logger = logging.getLogger("allroad")
 
 
+def _configure_logging() -> None:
+    level = getattr(logging, _settings.log_level.upper(), logging.INFO)
+    logging.basicConfig(level=level, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
+
+
 @asynccontextmanager
 async def lifespan(app: FastAPI):
+    _configure_logging()
     yield
     await engine.dispose()
     await get_redis().aclose()
@@ -24,6 +38,9 @@ async def lifespan(app: FastAPI):
 
 app = FastAPI(title="AllRoad API", version="0.7.0", lifespan=lifespan)
 app.add_exception_handler(ApiError, api_error_handler)
+app.add_exception_handler(RequestValidationError, validation_error_handler)
+app.add_exception_handler(StarletteHTTPException, http_exception_handler)
+app.add_exception_handler(Exception, unhandled_exception_handler)
 app.include_router(auth.router)
 app.include_router(devices.router)
 

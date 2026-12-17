@@ -6,7 +6,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from ..deps import get_current_user, get_db
 from ..errors import ApiError
-from ..models import Device, Session, User
+from ..models import REVOKED_DEVICE_REVOKED, Device, Session, User
 from ..schemas import DeviceOut
 
 router = APIRouter(prefix="/v1", tags=["Devices"])
@@ -31,8 +31,10 @@ async def delete_device(
     if device is None or device.user_id != user.id:
         raise ApiError("RESOURCE_NOT_FOUND", 404, "设备不存在")
     device.revoked = True
-    # 吊销该设备关联的登录会话（断 WS 预留）
+    # 吊销该设备关联的登录会话（断 WS 预留）；标记原因，避免触发复用检测误伤其它设备
     await db.execute(
-        update(Session).where(Session.device_id == device_id, Session.revoked.is_(False)).values(revoked=True)
+        update(Session)
+        .where(Session.device_id == device_id, Session.revoked.is_(False))
+        .values(revoked=True, revoked_reason=REVOKED_DEVICE_REVOKED)
     )
     await db.commit()

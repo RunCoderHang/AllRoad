@@ -171,12 +171,12 @@ paths:
   /v1/agents:
     get:
       tags: [Agents]
-      summary: 我的可用智能体列表（私有 + 团队 + 系统）
+      summary: 我的智能体列表（单人自托管：均为本人私有）
       parameters:
         - name: scope
           in: query
           schema: { type: string, enum: [all, mine], default: all }
-          description: 按可见性过滤（默认全部）
+          description: 过滤范围（单人下 all 与 mine 等价，均为本人全部）
         - name: q
           in: query
           schema: { type: string }
@@ -270,11 +270,12 @@ paths:
   /v1/skills:
     get:
       tags: [Skills]
-      summary: 我的可用技能列表（私有 + 团队 + 系统）
+      summary: 我的技能列表（单人自托管：均为本人私有）
       parameters:
         - name: scope
           in: query
           schema: { type: string, enum: [all, mine], default: all }
+          description: 过滤范围（单人下 all 与 mine 等价，均为本人全部）
       responses:
         '200':
           description: 技能列表

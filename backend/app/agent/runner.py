@@ -18,7 +18,7 @@ from sqlalchemy import func, select
 from ..config import get_settings
 from ..db import SessionLocal
 from ..deps import set_rls_user
-from ..events import append_event, make_envelope, publish_event
+from ..events import append_event, make_envelope, mark_delivered, publish_event
 from ..models import Conversation, Message, UsageRecord
 from .context import DEFAULT_SYSTEM_PROMPT, build_context
 from .providers import ChatProvider, ProviderError, build_default_provider
@@ -227,6 +227,10 @@ async def run_agent_turn(
             await emit_status("error", exc.code or "MODEL_NOT_AVAILABLE")
             return
 
+        async def publish_persisted(envelope: dict) -> None:
+            if await publish_event(user_id, envelope):
+                await mark_delivered(db, envelope["id"])
+
         await emit_status("thinking")
         try:
             result = await get_agent_graph().ainvoke(
@@ -242,7 +246,7 @@ async def run_agent_turn(
                         "messages": messages,
                         "temperature": settings.llm_temperature,
                         "emit_delta": emit_delta,
-                        "publish": lambda envelope: publish_event(user_id, envelope),
+                        "publish": publish_persisted,
                     }
                 },
             )

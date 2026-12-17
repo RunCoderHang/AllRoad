@@ -32,14 +32,16 @@ def _now() -> datetime.datetime:
     return datetime.datetime.now(datetime.UTC)
 
 
-def create_access_token(user_id: uuid.UUID) -> str:
+def create_access_token(user_id: uuid.UUID, device_id: uuid.UUID | None = None) -> str:
     now = _now()
-    payload = {
+    payload: dict = {
         "sub": str(user_id),
         "type": "access",
         "iat": now,
         "exp": now + datetime.timedelta(minutes=_settings.access_token_ttl_minutes),
     }
+    if device_id is not None:
+        payload["did"] = str(device_id)  # 设备绑定，供 device.presence 等使用
     return jwt.encode(payload, _settings.jwt_secret, algorithm="HS256")
 
 

@@ -48,6 +48,15 @@ def test_refresh_token_roundtrip() -> None:
     assert payload["jti"]
 
 
+def test_access_token_carries_device_id() -> None:
+    uid = "11111111-1111-1111-1111-111111111111"
+    did = "22222222-2222-2222-2222-222222222222"
+    with_did = decode_token(create_access_token(uid, did), "access")  # type: ignore[arg-type]
+    assert with_did["did"] == did
+    without_did = decode_token(create_access_token(uid), "access")  # type: ignore[arg-type]
+    assert "did" not in without_did
+
+
 def test_token_type_mismatch_rejected() -> None:
     token = create_access_token("11111111-1111-1111-1111-111111111111")  # type: ignore[arg-type]
     with pytest.raises(ApiError) as exc:

@@ -1,0 +1,23 @@
+[Unit]
+Description=AllRoad API (FastAPI / Agent, single worker, 127.0.0.1:8000)
+After=network-online.target docker.service
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=root
+WorkingDirectory=/data/opencode-workspace/AllRoad/backend
+EnvironmentFile=/data/opencode-workspace/AllRoad/backend/.env
+ExecStart=/data/opencode-workspace/AllRoad/backend/.venv/bin/uvicorn app.main:app --host 127.0.0.1 --port 8000
+Restart=always
+RestartSec=3
+# 2C2G 低配模式：限制内存/CPU，避免 OOM 影响 PG/Redis
+MemoryMax=512M
+MemorySwapMax=256M
+CPUQuota=100%
+LimitNOFILE=4096
+StandardOutput=append:/var/log/allroad-api.log
+StandardError=append:/var/log/allroad-api.log
+
+[Install]
+WantedBy=multi-user.target

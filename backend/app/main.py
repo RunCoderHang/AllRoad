@@ -1,3 +1,4 @@
+import asyncio
 import logging
 from contextlib import asynccontextmanager
 
@@ -16,6 +17,7 @@ from .errors import (
     unhandled_exception_handler,
     validation_error_handler,
 )
+from .outbox import outbox_relay_loop
 from .redis_client import get_redis
 from .routers import auth, conversations, devices, stream
 
@@ -31,9 +33,19 @@ def _configure_logging() -> None:
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     _configure_logging()
-    yield
-    await engine.dispose()
-    await get_redis().aclose()
+    stop = asyncio.Event()
+    relay_task = asyncio.create_task(outbox_relay_loop(stop))
+    try:
+        yield
+    finally:
+        stop.set()
+        relay_task.cancel()
+        try:
+            await relay_task
+        except asyncio.CancelledError:
+            pass
+        await engine.dispose()
+        await get_redis().aclose()
 
 
 app = FastAPI(title="AllRoad API", version="0.7.0", lifespan=lifespan)

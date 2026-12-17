@@ -6,6 +6,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from ..deps import get_current_user, get_db
 from ..errors import ApiError
+from ..events import make_envelope, publish_event
 from ..models import REVOKED_DEVICE_REVOKED, Device, Session, User
 from ..schemas import DeviceOut
 
@@ -38,3 +39,14 @@ async def delete_device(
         .values(revoked=True, revoked_reason=REVOKED_DEVICE_REVOKED)
     )
     await db.commit()
+    # 广播设备离线（瞬态事件，不落库）
+    await publish_event(
+        user.id,
+        make_envelope(
+            event_id=None,
+            seq=0,
+            user_id=user.id,
+            type="device.presence",
+            payload={"device_id": str(device_id), "online": False},
+        ),
+    )

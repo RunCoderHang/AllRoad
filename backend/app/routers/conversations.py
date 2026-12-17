@@ -12,7 +12,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from ..agent.runner import run_agent_turn
 from ..deps import get_current_user, get_db, set_rls_user
 from ..errors import ApiError
-from ..events import append_event, publish_event
+from ..events import append_event, mark_delivered, publish_event
 from ..models import Conversation, IdempotencyKey, Message, User
 from ..pagination import decode_cursor, encode_cursor
 from ..schemas import (
@@ -176,9 +176,15 @@ async def update_conversation(
         await _ensure_model_owned(db, user, fields["model_id"])
         conv.model_id = fields["model_id"]
     if fields:
+        patch = {k: (str(v) if isinstance(v, uuid.UUID) else v) for k, v in fields.items()}
+        envelope = await append_event(
+            db, user.id, "conversation.updated", {"conversation_id": str(id), "patch": patch}
+        )
         conv.updated_at = _utcnow()
         await db.commit()
         await db.refresh(conv)
+        if await publish_event(user.id, envelope):
+            await mark_delivered(db, envelope["id"])
     return conv
 
 
@@ -309,7 +315,8 @@ async def send_message(
                     ) from exc
                 return JSONResponse(status_code=existing.status_code, content=existing.response)
         raise
-    # 广播事件 + 后台触发 Agent 回合（流式增量与最终回复经 WebSocket 推送）
-    await publish_event(user.id, envelope)
+    # 广播事件（成功即标记已投递，失败由 Outbox Relay 兜底）+ 后台触发 Agent 回合
+    if await publish_event(user.id, envelope):
+        await mark_delivered(db, envelope["id"])
     background_tasks.add_task(run_agent_turn, user_id=user.id, conversation_id=id)
     return out

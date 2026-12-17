@@ -69,9 +69,20 @@ async def append_event(db: AsyncSession, user_id: uuid.UUID, type: str, payload:
     )
 
 
-async def publish_event(user_id: uuid.UUID, envelope: dict) -> None:
-    """广播事件到用户频道（Redis Pub/Sub）；失败只记日志，不影响主流程。"""
+async def publish_event(user_id: uuid.UUID, envelope: dict) -> bool:
+    """广播事件到用户频道（Redis Pub/Sub）；失败只记日志并返回 False，不影响主流程。"""
     try:
         await get_redis().publish(user_channel(user_id), json.dumps(envelope, ensure_ascii=False))
+        return True
     except Exception:  # noqa: BLE001
         logger.exception("publish_event failed: user=%s type=%s", user_id, envelope.get("type"))
+        return False
+
+
+async def mark_delivered(db: AsyncSession, event_id: str | uuid.UUID) -> None:
+    """标记 Outbox 事件已投递（delivered_at）；未标记的事件由 Outbox Relay 兜底重投。"""
+    await db.execute(
+        text("UPDATE event_log SET delivered_at = now() WHERE id = :id AND delivered_at IS NULL"),
+        {"id": uuid.UUID(str(event_id))},
+    )
+    await db.commit()

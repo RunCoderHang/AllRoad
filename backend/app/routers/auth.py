@@ -89,7 +89,7 @@ async def _issue_tokens(
     else:
         await db.flush()
 
-    access_token = create_access_token(user.id)
+    access_token = create_access_token(user.id, device_id)
     return TokenPair(
         access_token=access_token,
         refresh_token=refresh_token,

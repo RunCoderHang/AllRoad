@@ -50,7 +50,21 @@ bash deploy/sprint1-B-migrate.sh                   # alembic upgrade head + 校�
 SMOKE_USER=allroad SMOKE_PASS='***' bash deploy/sprint1-C-verify.sh   # Epic C 冒烟验收（认证/设备）
 SMOKE_USER=allroad SMOKE_PASS='***' bash deploy/sprint1-D-verify.sh   # Epic D 冒烟验收（会话/消息/幂等/Outbox）
 SMOKE_USER=allroad SMOKE_PASS='***' bash deploy/sprint1-E-verify.sh   # Epic E 冒烟验收（真实模型对话/WS 流式/usage）
+SMOKE_USER=allroad SMOKE_PASS='***' bash deploy/sprint1-F-verify.sh   # Epic F 冒烟验收（Outbox Relay/presence/事件）
 ```
+
+## 常驻服务（systemd）
+
+`deploy/allroad-api.service`：单 worker uvicorn（127.0.0.1:8000）、`MemoryMax=512M`、`CPUQuota=100%`、`Restart=always`、日志追加 `/var/log/allroad-api.log`。
+
+```bash
+cp deploy/allroad-api.service /etc/systemd/system/allroad-api.service
+systemctl daemon-reload && systemctl enable --now allroad-api
+systemctl status allroad-api
+# 更新代码后重启：git pull && systemctl restart allroad-api
+```
+
+> 注意：启用常驻服务后端口 8000 被占用，`sprint1-*-verify.sh` 会临时起 uvicorn 冲突；跑验收前先 `systemctl stop allroad-api`，或改脚本端口。
 
 ## 已实现接口（v0.7 契约的子集）
 
@@ -60,7 +74,9 @@ SMOKE_USER=allroad SMOKE_PASS='***' bash deploy/sprint1-E-verify.sh   # Epic E �
 - Messages：`GET /v1/conversations/{id}/messages?after_seq=&limit=`、`POST /v1/conversations/{id}/messages`（`Idempotency-Key` 幂等 24h；同事务写 `event_log` Outbox；后台触发 Agent 回合）
 - Agent：`POST` 消息后后台执行 LangGraph 最小图（组装上下文 → OpenAI 兼容流式 → 落库 assistant 消息 + `usage_records` + `message.created` 事件）
 - 实时：`WS /v1/stream?token=<access_token>&cursor=<last_seen_seq>`（`event_log` 回放 + Redis Pub/Sub 广播 + 心跳）
-  - 持久事件 `message.created` 带用户内 seq；瞬态 `message.delta` / `agent.status` 信封 seq=0、不参与回放
+  - 持久事件 `message.created` / `conversation.updated` 带用户内 seq；瞬态 `message.delta` / `agent.status` / `device.presence` 信封 seq=0、不参与回放
+  - Outbox Relay 后台每 1s 轮询 `event_log.delivered_at IS NULL`（宽限 1s）兜底重投；直发成功即回填 `delivered_at`
+  - 设备在线状态：access token 携带 `did`，WS 连接期间 Redis `allroad:presence:{uid}:{did}` TTL 90s（心跳续期），上下线/远程吊销广播 `device.presence`
 
 ## 系统默认模型（Epic G 多模型 CRUD 之前的最小接入）
 

@@ -156,9 +156,15 @@ ok, evs = recv_until(ws2, lambda e: e.get("id") == fake_id, timeout=6.0)
 assert ok, evs
 relay_ev = [e for e in evs if e.get("id") == fake_id][0]
 assert relay_ev["seq"] == new_seq and relay_ev["payload"]["patch"].get("relay") is True, relay_ev
-with engine.connect() as conn:
-    delivered = conn.execute(text("SELECT delivered_at FROM event_log WHERE id = :id"), {"id": fake_id}).scalar()
-    assert delivered is not None, "Relay 投递后应回填 delivered_at"
+# Relay 是「先 publish 再回填 delivered_at」，收到 WS 事件后短暂轮询等待回填完成
+delivered = None
+for _ in range(25):
+    with engine.connect() as conn:
+        delivered = conn.execute(text("SELECT delivered_at FROM event_log WHERE id = :id"), {"id": fake_id}).scalar()
+    if delivered is not None:
+        break
+    time.sleep(0.15)
+assert delivered is not None, "Relay 投递后应回填 delivered_at"
 print("OK   Outbox Relay 兜底投递 + delivered_at 回填")
 
 # 7) 关闭 ws1（带设备）→ ws2 应收到 device.presence online=false，Redis key 删除

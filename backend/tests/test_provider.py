@@ -120,12 +120,17 @@ async def test_fake_provider_echoes_last_user_message() -> None:
 
 
 def test_build_default_provider_requires_config() -> None:
+    # _env_file=None：不读取本地 .env，确保断言不受部署环境影响
     settings = Settings(
+        _env_file=None,  # type: ignore[call-arg]
         database_url="postgresql+psycopg://u:p@127.0.0.1:5432/db",
         redis_url="redis://127.0.0.1:6379/0",
         jwt_secret="s",
         jwt_refresh_secret="s",
         encryption_key="k",
+        llm_base_url=None,
+        llm_api_key=None,
+        llm_model=None,
     )
     with pytest.raises(ProviderError) as exc:
         build_default_provider(settings)

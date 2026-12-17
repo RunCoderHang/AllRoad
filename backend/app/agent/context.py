@@ -16,11 +16,14 @@ def build_context(
     if prompt:
         messages.append({"role": "system", "content": prompt})
 
-    recent = history[-max_messages:] if max_messages > 0 else []
-    for role, content in recent:
+    valid: list[tuple[str, str]] = []
+    for role, content in history:
         if role not in ("user", "assistant", "system"):
             continue
         if not content or not content.strip():
             continue
+        valid.append((role, content))
+    recent = valid[-max_messages:] if max_messages > 0 else []
+    for role, content in recent:
         messages.append({"role": role, "content": content})
     return messages

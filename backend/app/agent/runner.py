@@ -136,8 +136,8 @@ def get_agent_graph() -> Any:
     global _compiled
     if _compiled is None:
         builder = StateGraph(AgentState)
-        builder.add_node("generate", _generate_node)
-        builder.add_node("persist", _persist_node)
+        builder.add_node("generate", _generate_node)  # type: ignore[call-overload]
+        builder.add_node("persist", _persist_node)  # type: ignore[call-overload]
         builder.add_edge(START, "generate")
         builder.add_edge("generate", "persist")
         builder.add_edge("persist", END)

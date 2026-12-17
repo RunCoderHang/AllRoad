@@ -11,6 +11,7 @@ import uuid
 from collections.abc import Awaitable, Callable
 from typing import Any, TypedDict
 
+from langchain_core.runnables import RunnableConfig
 from langgraph.graph import END, START, StateGraph
 from sqlalchemy import func, select
 
@@ -31,7 +32,7 @@ class AgentState(TypedDict, total=False):
     error: str | None
 
 
-async def _generate_node(state: AgentState, config: dict[str, Any]) -> dict[str, Any]:
+async def _generate_node(state: AgentState, config: RunnableConfig) -> dict[str, Any]:
     cfg = config["configurable"]
     provider: ChatProvider = cfg["provider"]
     model: str = cfg["model"]
@@ -61,7 +62,7 @@ async def _generate_node(state: AgentState, config: dict[str, Any]) -> dict[str,
     return {"reply": "".join(parts), "usage": usage, "error": None}
 
 
-async def _persist_node(state: AgentState, config: dict[str, Any]) -> dict[str, Any]:
+async def _persist_node(state: AgentState, config: RunnableConfig) -> dict[str, Any]:
     if state.get("error"):
         return {}
     cfg = config["configurable"]
@@ -136,8 +137,8 @@ def get_agent_graph() -> Any:
     global _compiled
     if _compiled is None:
         builder = StateGraph(AgentState)
-        builder.add_node("generate", _generate_node)  # type: ignore[call-overload]
-        builder.add_node("persist", _persist_node)  # type: ignore[call-overload]
+        builder.add_node("generate", _generate_node)
+        builder.add_node("persist", _persist_node)
         builder.add_edge(START, "generate")
         builder.add_edge("generate", "persist")
         builder.add_edge("persist", END)

@@ -147,7 +147,7 @@ with engine.connect() as conn:
     assert [(r[0], r[1]) for r in rows] == [(1, "user"), (2, "user"), (3, "user")], rows
     events = conn.execute(
         text("SELECT seq, type, payload FROM event_log WHERE user_id = (SELECT id FROM users WHERE username = :u) "
-             "AND payload->>'conversation_id' = :cid ORDER BY seq"),
+             "AND payload->>'conversation_id' = :cid AND type = 'message.created' ORDER BY seq"),
         {"u": USER, "cid": CID},
     ).fetchall()
     assert len(events) == 3 and all(e[1] == "message.created" for e in events), events

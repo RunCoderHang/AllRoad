@@ -1,0 +1,266 @@
+"use client";
+
+export type User = { id: string; username: string; status: string; created_at: string };
+export type TokenPair = { access_token: string; refresh_token: string; token_type: string; expires_in: number };
+export type Conversation = {
+  id: string;
+  title: string;
+  agent_id: string | null;
+  model_id: string | null;
+  created_at: string;
+  updated_at: string;
+};
+export type ConversationList = { items: Conversation[]; next_cursor: string | null };
+export type Message = {
+  id: string;
+  conversation_id: string;
+  role: "user" | "assistant" | "system" | "tool";
+  content: string;
+  metadata: Record<string, unknown>;
+  seq: number;
+  created_at: string;
+};
+export type Provider = {
+  id: string;
+  type: string;
+  label: string | null;
+  base_url: string;
+  enabled: boolean;
+  has_credentials: boolean;
+};
+export type Model = {
+  id: string;
+  provider_id: string;
+  model_key: string;
+  display_name: string | null;
+  capabilities: string[];
+  ctx_len: number | null;
+  enabled: boolean;
+};
+export type AvailableModel = {
+  id: string;
+  display_name: string | null;
+  provider_label: string | null;
+  capabilities: string[];
+};
+export type ModelBinding = {
+  purpose: string;
+  model_id: string;
+  fallback_ids: string[];
+  params: Record<string, unknown>;
+};
+export type Device = {
+  id: string;
+  name: string;
+  platform: string;
+  last_seen_at: string | null;
+  revoked: boolean;
+};
+export type TestResult = { ok: boolean; latency_ms?: number; detail?: string };
+
+export class ApiError extends Error {
+  code: string;
+  status: number;
+  details?: unknown;
+  constructor(status: number, code: string, message: string, details?: unknown) {
+    super(message);
+    this.status = status;
+    this.code = code;
+    this.details = details;
+  }
+}
+
+const ACCESS_KEY = "allroad_access";
+const REFRESH_KEY = "allroad_refresh";
+
+export function apiBase(): string {
+  return process.env.NEXT_PUBLIC_API_BASE || "";
+}
+
+export function getAccessToken(): string | null {
+  if (typeof window === "undefined") return null;
+  return window.localStorage.getItem(ACCESS_KEY);
+}
+
+export function getRefreshToken(): string | null {
+  if (typeof window === "undefined") return null;
+  return window.localStorage.getItem(REFRESH_KEY);
+}
+
+export function setTokens(pair: TokenPair): void {
+  window.localStorage.setItem(ACCESS_KEY, pair.access_token);
+  window.localStorage.setItem(REFRESH_KEY, pair.refresh_token);
+}
+
+export function clearTokens(): void {
+  window.localStorage.removeItem(ACCESS_KEY);
+  window.localStorage.removeItem(REFRESH_KEY);
+}
+
+function emitLogout(): void {
+  clearTokens();
+  if (typeof window !== "undefined") window.dispatchEvent(new Event("allroad:logout"));
+}
+
+let refreshing: Promise<TokenPair | null> | null = null;
+
+export async function refreshTokens(): Promise<TokenPair | null> {
+  if (refreshing) return refreshing;
+  refreshing = (async () => {
+    const rt = getRefreshToken();
+    if (!rt) return null;
+    try {
+      const resp = await fetch(`${apiBase()}/v1/auth/refresh`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ refresh_token: rt }),
+      });
+      if (!resp.ok) return null;
+      const pair = (await resp.json()) as TokenPair;
+      setTokens(pair);
+      return pair;
+    } catch {
+      return null;
+    } finally {
+      refreshing = null;
+    }
+  })();
+  return refreshing;
+}
+
+export async function ensureAccessToken(): Promise<string | null> {
+  const token = getAccessToken();
+  if (token) return token;
+  const pair = await refreshTokens();
+  return pair ? pair.access_token : null;
+}
+
+type RequestOptions = { method?: string; body?: unknown; headers?: Record<string, string>; auth?: boolean; retry?: boolean };
+
+export async function api<T>(path: string, options: RequestOptions = {}): Promise<T> {
+  const { method = "GET", body, headers = {}, auth = true, retry = true } = options;
+  const finalHeaders: Record<string, string> = { ...headers };
+  if (body !== undefined) finalHeaders["Content-Type"] = "application/json";
+  if (auth) {
+    const token = getAccessToken();
+    if (token) finalHeaders["Authorization"] = `Bearer ${token}`;
+  }
+  let resp: Response;
+  try {
+    resp = await fetch(`${apiBase()}${path}`, {
+      method,
+      headers: finalHeaders,
+      body: body !== undefined ? JSON.stringify(body) : undefined,
+    });
+  } catch {
+    throw new ApiError(0, "NETWORK_ERROR", "网络连接失败，请检查服务是否可达");
+  }
+  if (resp.status === 401 && auth && retry) {
+    const pair = await refreshTokens();
+    if (pair) {
+      return api<T>(path, { ...options, retry: false });
+    }
+    emitLogout();
+    throw new ApiError(401, "AUTH_TOKEN_INVALID", "登录已失效，请重新登录");
+  }
+  if (resp.status === 204) return undefined as T;
+  const text = await resp.text();
+  let data: unknown = null;
+  if (text) {
+    try {
+      data = JSON.parse(text);
+    } catch {
+      data = null;
+    }
+  }
+  if (!resp.ok) {
+    const err = (data || {}) as { code?: string; message?: string; details?: unknown };
+    throw new ApiError(resp.status, err.code || `HTTP_${resp.status}`, err.message || `请求失败（HTTP ${resp.status}）`, err.details);
+  }
+  return data as T;
+}
+
+export function wsUrl(token: string, cursor: number): string {
+  const base = apiBase();
+  let origin: string;
+  if (base) {
+    origin = base.replace(/^http/, "ws");
+  } else {
+    const proto = window.location.protocol === "https:" ? "wss:" : "ws:";
+    origin = `${proto}//${window.location.host}`;
+  }
+  return `${origin}/v1/stream?token=${encodeURIComponent(token)}&cursor=${cursor}`;
+}
+
+export const endpoints = {
+  bootstrapStatus: () => api<{ initialized: boolean }>("/v1/auth/bootstrap-status", { auth: false }),
+  bootstrap: (username: string, password: string) =>
+    api<TokenPair>("/v1/auth/bootstrap", { method: "POST", body: { username, password }, auth: false }),
+  login: (username: string, password: string, remember_me: boolean) =>
+    api<TokenPair>("/v1/auth/login", { method: "POST", body: { username, password, remember_me }, auth: false }),
+  me: () => api<User>("/v1/me"),
+  changePassword: (current_password: string, new_password: string) =>
+    api<void>("/v1/me/password", { method: "PUT", body: { current_password, new_password } }),
+
+  conversations: (cursor?: string | null, limit = 30) =>
+    api<ConversationList>(
+      `/v1/conversations?limit=${limit}${cursor ? `&cursor=${encodeURIComponent(cursor)}` : ""}`,
+    ),
+  createConversation: (body: { title?: string; model_id?: string | null } = {}) =>
+    api<Conversation>("/v1/conversations", { method: "POST", body }),
+  patchConversation: (id: string, body: { title?: string; model_id?: string | null }) =>
+    api<Conversation>(`/v1/conversations/${id}`, { method: "PATCH", body }),
+  messages: async (conversationId: string, afterSeq = 0, limit = 100): Promise<Message[]> => {
+    const all: Message[] = [];
+    let after = afterSeq;
+    for (let i = 0; i < 20; i += 1) {
+      const page = await api<Message[]>(
+        `/v1/conversations/${conversationId}/messages?after_seq=${after}&limit=${limit}`,
+      );
+      all.push(...page);
+      if (page.length < limit) break;
+      after = page[page.length - 1].seq;
+    }
+    return all;
+  },
+  sendMessage: (conversationId: string, content: string, modelId?: string | null) =>
+    api<Message>(`/v1/conversations/${conversationId}/messages`, {
+      method: "POST",
+      body: { content, ...(modelId ? { model_id: modelId } : {}) },
+    }),
+  regenerate: (conversationId: string, messageId: string) =>
+    api<Message>(`/v1/conversations/${conversationId}/messages/${messageId}/regenerate`, { method: "POST" }),
+
+  providers: () => api<Provider[]>("/v1/providers"),
+  createProvider: (body: { type: string; base_url: string; credentials: string; label?: string; enabled?: boolean }) =>
+    api<Provider>("/v1/providers", { method: "POST", body }),
+  patchProvider: (
+    id: string,
+    body: { type?: string; base_url?: string; credentials?: string; label?: string | null; enabled?: boolean },
+  ) => api<Provider>(`/v1/providers/${id}`, { method: "PATCH", body }),
+  deleteProvider: (id: string) => api<void>(`/v1/providers/${id}`, { method: "DELETE" }),
+  testProvider: (id: string) => api<TestResult>(`/v1/providers/${id}/test`, { method: "POST" }),
+
+  models: () => api<Model[]>("/v1/models"),
+  createModel: (body: {
+    provider_id: string;
+    model_key: string;
+    display_name?: string;
+    capabilities?: string[];
+    ctx_len?: number;
+    enabled?: boolean;
+  }) => api<Model>("/v1/models", { method: "POST", body }),
+  patchModel: (
+    id: string,
+    body: { display_name?: string | null; capabilities?: string[]; ctx_len?: number | null; enabled?: boolean },
+  ) => api<Model>(`/v1/models/${id}`, { method: "PATCH", body }),
+  deleteModel: (id: string) => api<void>(`/v1/models/${id}`, { method: "DELETE" }),
+  availableModels: () => api<AvailableModel[]>("/v1/models/available"),
+
+  bindings: () => api<ModelBinding[]>("/v1/model-bindings"),
+  putBindings: (bindings: ModelBinding[]) =>
+    api<ModelBinding[]>("/v1/model-bindings", { method: "PUT", body: { bindings } }),
+
+  devices: () => api<Device[]>("/v1/devices"),
+  deleteDevice: (id: string) => api<void>(`/v1/devices/${id}`, { method: "DELETE" }),
+};

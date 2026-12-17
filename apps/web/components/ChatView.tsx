@@ -1,0 +1,191 @@
+"use client";
+
+import { useEffect, useRef, useState } from "react";
+import type { AvailableModel, Conversation, Message } from "@/lib/api";
+import { renderMarkdown } from "@/lib/markdown";
+
+type Streaming = { messageId: string; content: string } | null;
+type AgentStatus = { status: string; detail?: string } | null;
+
+type Props = {
+  conversation: Conversation | null;
+  messages: Message[];
+  streaming: Streaming;
+  agentStatus: AgentStatus;
+  models: AvailableModel[];
+  onSelectModel: (modelId: string | null) => void;
+  onSend: (text: string) => Promise<void>;
+  onRegenerate: (messageId: string) => void;
+  onRenameClick: () => void;
+  loading: boolean;
+};
+
+export default function ChatView({
+  conversation,
+  messages,
+  streaming,
+  agentStatus,
+  models,
+  onSelectModel,
+  onSend,
+  onRegenerate,
+  onRenameClick,
+  loading,
+}: Props) {
+  const [input, setInput] = useState("");
+  const [sending, setSending] = useState(false);
+  const [copiedId, setCopiedId] = useState<string | null>(null);
+  const listRef = useRef<HTMLDivElement | null>(null);
+  const textareaRef = useRef<HTMLTextAreaElement | null>(null);
+
+  useEffect(() => {
+    const el = listRef.current;
+    if (el) el.scrollTop = el.scrollHeight;
+  }, [messages, streaming, agentStatus]);
+
+  const submit = async () => {
+    const text = input.trim();
+    if (!text || sending) return;
+    setSending(true);
+    setInput("");
+    try {
+      await onSend(text);
+    } finally {
+      setSending(false);
+      textareaRef.current?.focus();
+    }
+  };
+
+  const copy = async (m: Message) => {
+    try {
+      await navigator.clipboard.writeText(m.content);
+      setCopiedId(m.id);
+      setTimeout(() => setCopiedId(null), 1200);
+    } catch {
+      /* ignore */
+    }
+  };
+
+  const modelValue = conversation?.model_id || "";
+
+  return (
+    <div className="chat">
+      <div className="chat-head">
+        <div className="chat-title" title={conversation?.title}>
+          {conversation ? conversation.title || "新会话" : "新会话"}
+        </div>
+        {conversation && (
+          <button className="btn ghost sm" onClick={onRenameClick} title="重命名会话">
+            ✎ 重命名
+          </button>
+        )}
+        <span className="spacer" />
+        <label className="hint" style={{ whiteSpace: "nowrap" }}>模型</label>
+        <select
+          className="select"
+          style={{ width: 190, padding: "6px 8px" }}
+          value={modelValue}
+          onChange={(e) => onSelectModel(e.target.value || null)}
+          title="会话使用的模型（默认按功能绑定/系统默认）"
+        >
+          <option value="">默认（按功能绑定）</option>
+          {models.map((m) => (
+            <option key={m.id} value={m.id}>
+              {m.display_name || m.id.slice(0, 8)}
+              {m.provider_label ? ` · ${m.provider_label}` : ""}
+            </option>
+          ))}
+        </select>
+      </div>
+
+      <div className="messages" ref={listRef}>
+        {loading && <div className="status-line">正在加载消息…</div>}
+        {!loading && !conversation && (
+          <div className="empty-chat">
+            <h2>开始一段新对话</h2>
+            <p>在下方输入消息，AllRoad 会调用已配置的模型流式回复；历史会保存在你的自托管中枢里。</p>
+          </div>
+        )}
+        {!loading && conversation && messages.length === 0 && !streaming && (
+          <div className="empty-chat">
+            <h2>有什么可以帮你？</h2>
+            <p>输入问题开始对话，回复会实时流式显示。</p>
+          </div>
+        )}
+
+        {messages.map((m) => {
+          const isUser = m.role === "user";
+          const metaModel = typeof m.metadata?.model === "string" ? (m.metadata.model as string) : null;
+          return (
+            <div key={m.id} className={`msg-row ${isUser ? "user" : "assistant"}`}>
+              <div className="msg-avatar">{isUser ? "我" : "🤖"}</div>
+              <div className="bubble-wrap">
+                <div className="bubble" dangerouslySetInnerHTML={{ __html: renderMarkdown(m.content || "") }} />
+                <div className="msg-meta">
+                  <span>#{m.seq}</span>
+                  {metaModel && <span>· {metaModel}</span>}
+                  <button onClick={() => copy(m)}>{copiedId === m.id ? "已复制" : "复制"}</button>
+                  {!isUser && (
+                    <button onClick={() => onRegenerate(m.id)} title="重新生成该回复">
+                      重新生成
+                    </button>
+                  )}
+                </div>
+              </div>
+            </div>
+          );
+        })}
+
+        {streaming && (
+          <div className="msg-row assistant">
+            <div className="msg-avatar">🤖</div>
+            <div className="bubble-wrap">
+              <div
+                className="bubble streaming-cursor"
+                dangerouslySetInnerHTML={{ __html: renderMarkdown(streaming.content || "") }}
+              />
+              <div className="msg-meta">正在生成…</div>
+            </div>
+          </div>
+        )}
+
+        {!streaming && agentStatus && (
+          <div className={`status-line ${agentStatus.status === "error" ? "error" : ""}`}>
+            {agentStatus.status === "thinking" && "助手思考中…"}
+            {agentStatus.status === "error" && `生成失败：${agentStatus.detail || "MODEL_NOT_AVAILABLE"}`}
+          </div>
+        )}
+      </div>
+
+      <div className="composer-wrap">
+        <div className="composer">
+          <textarea
+            ref={textareaRef}
+            value={input}
+            onChange={(e) => {
+              setInput(e.target.value);
+              const el = e.target;
+              el.style.height = "auto";
+              el.style.height = `${Math.min(el.scrollHeight, 180)}px`;
+            }}
+            onKeyDown={(e) => {
+              if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
+                e.preventDefault();
+                void submit();
+              }
+            }}
+            placeholder="输入消息… （Enter 发送，Shift+Enter 换行）"
+            rows={1}
+          />
+          <button className="send-btn" onClick={() => void submit()} disabled={sending || !input.trim()} title="发送">
+            ➤
+          </button>
+        </div>
+        <div className="composer-hint">
+          <span>回复由已配置的模型生成，内容仅供参考。</span>
+          <span>{sending ? "发送中…" : "Enter 发送"}</span>
+        </div>
+      </div>
+    </div>
+  );
+}

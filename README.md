@@ -13,9 +13,18 @@
 ```
 contracts/   DDL / OpenAPI / 事件 Schema（契约先行）
 backend/     FastAPI 中枢：app/、migrations/、tests/
-deploy/      服务器端脚本：A 装依赖+自检、B 迁移、C Epic C 冒烟验收
+apps/web/    Next.js Web 前端（静态导出；含 Mac PWA manifest）
+deploy/      服务器端脚本：A 装依赖+自检、B 迁移、C~G 冒烟验收、nginx 配置、systemd 单元、web 部署
 docs/        方案、任务拆解、环境分册、原型
 ```
+
+## Web 前端（M2）
+
+`apps/web`：Next.js 14（App Router + TypeScript，静态导出 `output: 'export'`），无额外 UI 依赖。
+
+- 页面/能力：首次初始化与登录（用户名+密码）、会话侧栏（分页/重命名/⌘K 本地搜索）、流式对话（WS `message.delta` / `message.created` / `agent.status`、重新生成、模型切换）、模型管理（供应商/模型/功能绑定/连通性测试）、设备与同步（远程登出）、个人设置（改密/主题）、智能体/技能/知识库占位页、深/浅主题、移动端侧栏抽屉。
+- 本地开发：`cd apps/web && npm install && npm run dev`（默认 `http://127.0.0.1:3000`；接口默认同源 `/v1`，可用 `NEXT_PUBLIC_API_BASE` 覆盖）。
+- 构建与部署：`bash deploy/web-deploy.sh`（构建 → 上传 `apps/web/out` → 重载 nginx）；nginx 配置见 `deploy/nginx-allroad.conf`（80 端口：静态站点 + `/v1`、`/v1/stream` WS、`/healthz` 反代到 127.0.0.1:8000）。
 
 ## 后端本地运行（需 Python ≥ 3.11）
 

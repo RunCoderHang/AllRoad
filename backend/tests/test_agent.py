@@ -97,8 +97,16 @@ async def test_generate_node_falls_back_to_next_candidate() -> None:
         {
             "configurable": {
                 "candidates": [
-                    {"provider": BoomProvider(), "model": "bad-model", "model_id": "11111111-1111-1111-1111-111111111111"},
-                    {"provider": FakeProvider(reply="备用模型回复"), "model": "good-model", "model_id": "22222222-2222-2222-2222-222222222222"},
+                    {
+                        "provider": BoomProvider(),
+                        "model": "bad-model",
+                        "model_id": "11111111-1111-1111-1111-111111111111",
+                    },
+                    {
+                        "provider": FakeProvider(reply="备用模型回复"),
+                        "model": "good-model",
+                        "model_id": "22222222-2222-2222-2222-222222222222",
+                    },
                 ],
                 "messages": [{"role": "user", "content": "hi"}],
                 "temperature": None,

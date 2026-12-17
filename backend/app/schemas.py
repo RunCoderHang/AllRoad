@@ -57,3 +57,53 @@ class DeviceOut(BaseModel):
     platform: str
     last_seen_at: datetime.datetime | None = None
     revoked: bool
+
+
+class ConversationOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: uuid.UUID
+    title: str
+    agent_id: uuid.UUID | None = None
+    model_id: uuid.UUID | None = None
+    created_at: datetime.datetime
+    updated_at: datetime.datetime
+
+
+class ConversationListOut(BaseModel):
+    items: list[ConversationOut]
+    next_cursor: str | None = None
+
+
+class CreateConversationRequest(BaseModel):
+    title: str | None = Field(default=None, min_length=1, max_length=200)
+    agent_id: uuid.UUID | None = None
+    model_id: uuid.UUID | None = None
+
+
+class UpdateConversationRequest(BaseModel):
+    title: str | None = Field(default=None, min_length=1, max_length=200)
+    agent_id: uuid.UUID | None = None
+    model_id: uuid.UUID | None = None
+
+    @model_validator(mode="after")
+    def _no_null_title(self) -> "UpdateConversationRequest":
+        if "title" in self.model_fields_set and self.title is None:
+            raise ValueError("title 不能为 null")
+        return self
+
+
+class MessageOut(BaseModel):
+    id: uuid.UUID
+    conversation_id: uuid.UUID
+    role: str
+    content: str
+    metadata: dict = Field(default_factory=dict)
+    seq: int
+    created_at: datetime.datetime
+
+
+class SendMessageRequest(BaseModel):
+    content: str = Field(min_length=1, max_length=100000)
+    model_id: uuid.UUID | None = None
+    reply_to: uuid.UUID | None = None

@@ -47,8 +47,16 @@ mypy              # 类型检查
 ```bash
 DB_PASSWORD='***' bash deploy/sprint1-A-setup.sh   # venv + 依赖 + .env + /healthz 自检
 bash deploy/sprint1-B-migrate.sh                   # alembic upgrade head + 校验表/RLS（幂等，可重复执行）
-SMOKE_USER=allroad SMOKE_PASS='***' bash deploy/sprint1-C-verify.sh   # Epic C 冒烟验收
+SMOKE_USER=allroad SMOKE_PASS='***' bash deploy/sprint1-C-verify.sh   # Epic C 冒烟验收（认证/设备）
+SMOKE_USER=allroad SMOKE_PASS='***' bash deploy/sprint1-D-verify.sh   # Epic D 冒烟验收（会话/消息/幂等/Outbox）
 ```
+
+## 已实现接口（v0.7 契约的子集）
+
+- Auth：`POST /v1/auth/bootstrap`、`/bootstrap-status`、`/login`、`/refresh`、`GET /v1/me`、`PUT /v1/me/password`
+- Devices：`GET /v1/devices`、`DELETE /v1/devices/{device_id}`
+- Conversations：`GET/POST /v1/conversations`、`GET/PATCH /v1/conversations/{id}`（游标分页 `(updated_at,id)` keyset）
+- Messages：`GET /v1/conversations/{id}/messages?after_seq=&limit=`、`POST /v1/conversations/{id}/messages`（`Idempotency-Key` 幂等 24h；同事务写 `event_log` Outbox）
 
 ## 迁移记录
 

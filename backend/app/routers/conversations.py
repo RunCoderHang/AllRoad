@@ -1,0 +1,315 @@
+import datetime
+import hashlib
+import json
+import uuid
+
+from fastapi import APIRouter, Depends, Header, Query, status
+from fastapi.responses import JSONResponse
+from sqlalchemy import func, select, text, tuple_
+from sqlalchemy.exc import IntegrityError
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from ..deps import get_current_user, get_db, set_rls_user
+from ..errors import ApiError
+from ..models import Conversation, EventLog, IdempotencyKey, Message, User
+from ..pagination import decode_cursor, encode_cursor
+from ..schemas import (
+    ConversationListOut,
+    ConversationOut,
+    CreateConversationRequest,
+    MessageOut,
+    SendMessageRequest,
+    UpdateConversationRequest,
+)
+
+router = APIRouter(prefix="/v1")
+
+_IDEMPOTENCY_TTL = datetime.timedelta(hours=24)
+_DEFAULT_TITLE = "新会话"
+
+
+def _utcnow() -> datetime.datetime:
+    return datetime.datetime.now(datetime.UTC)
+
+
+def _message_out(m: Message) -> MessageOut:
+    return MessageOut(
+        id=m.id,
+        conversation_id=m.conversation_id,
+        role=m.role,
+        content=m.content,
+        metadata=m.msg_metadata or {},
+        seq=m.seq,
+        created_at=m.created_at,
+    )
+
+
+def _request_hash(conversation_id: uuid.UUID, body: SendMessageRequest) -> str:
+    payload = {
+        "conversation_id": str(conversation_id),
+        "content": body.content,
+        "model_id": str(body.model_id) if body.model_id else None,
+        "reply_to": str(body.reply_to) if body.reply_to else None,
+    }
+    raw = json.dumps(payload, sort_keys=True, separators=(",", ":")).encode("utf-8")
+    return hashlib.sha256(raw).hexdigest()
+
+
+async def _get_conversation(
+    db: AsyncSession, user: User, conversation_id: uuid.UUID, *, for_update: bool = False
+) -> Conversation:
+    stmt = select(Conversation).where(
+        Conversation.id == conversation_id,
+        Conversation.user_id == user.id,
+    )
+    if for_update:
+        stmt = stmt.with_for_update()
+    conv = await db.scalar(stmt)
+    if conv is None:
+        raise ApiError("RESOURCE_NOT_FOUND", 404, "会话不存在")
+    return conv
+
+
+async def _ensure_agent_owned(db: AsyncSession, user: User, agent_id: uuid.UUID | None) -> None:
+    if agent_id is None:
+        return
+    found = await db.scalar(
+        text("SELECT 1 FROM agents WHERE id = :id AND owner_user_id = :uid"),
+        {"id": agent_id, "uid": user.id},
+    )
+    if found is None:
+        raise ApiError("RESOURCE_NOT_FOUND", 404, "智能体不存在")
+
+
+async def _ensure_model_owned(db: AsyncSession, user: User, model_id: uuid.UUID | None) -> None:
+    if model_id is None:
+        return
+    found = await db.scalar(
+        text("SELECT 1 FROM models WHERE id = :id AND owner_user_id = :uid"),
+        {"id": model_id, "uid": user.id},
+    )
+    if found is None:
+        raise ApiError("RESOURCE_NOT_FOUND", 404, "模型不存在")
+
+
+# ---------------- Conversations ----------------
+
+
+@router.get("/conversations", response_model=ConversationListOut, tags=["Conversations"])
+async def list_conversations(
+    cursor: str | None = Query(default=None),
+    limit: int = Query(default=30, ge=1, le=100),
+    agent_id: uuid.UUID | None = Query(default=None),
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> ConversationListOut:
+    stmt = select(Conversation).where(Conversation.user_id == user.id)
+    if agent_id is not None:
+        stmt = stmt.where(Conversation.agent_id == agent_id)
+    if cursor is not None:
+        k, i = decode_cursor(cursor)
+        stmt = stmt.where(tuple_(Conversation.updated_at, Conversation.id) < (k, i))
+    stmt = stmt.order_by(Conversation.updated_at.desc(), Conversation.id.desc()).limit(limit + 1)
+
+    rows = list(await db.scalars(stmt))
+    has_more = len(rows) > limit
+    rows = rows[:limit]
+    next_cursor = encode_cursor(rows[-1].updated_at, rows[-1].id) if has_more and rows else None
+    return ConversationListOut(
+        items=[ConversationOut.model_validate(r) for r in rows],
+        next_cursor=next_cursor,
+    )
+
+
+@router.post(
+    "/conversations",
+    status_code=status.HTTP_201_CREATED,
+    response_model=ConversationOut,
+    tags=["Conversations"],
+)
+async def create_conversation(
+    body: CreateConversationRequest | None = None,
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> Conversation:
+    payload = body or CreateConversationRequest()
+    await _ensure_agent_owned(db, user, payload.agent_id)
+    await _ensure_model_owned(db, user, payload.model_id)
+    conv = Conversation(
+        user_id=user.id,
+        title=payload.title or _DEFAULT_TITLE,
+        agent_id=payload.agent_id,
+        model_id=payload.model_id,
+    )
+    db.add(conv)
+    await db.commit()
+    await db.refresh(conv)
+    return conv
+
+
+@router.get("/conversations/{id}", response_model=ConversationOut, tags=["Conversations"])
+async def get_conversation(
+    id: uuid.UUID,
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> Conversation:
+    return await _get_conversation(db, user, id)
+
+
+@router.patch("/conversations/{id}", response_model=ConversationOut, tags=["Conversations"])
+async def update_conversation(
+    id: uuid.UUID,
+    body: UpdateConversationRequest,
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> Conversation:
+    conv = await _get_conversation(db, user, id, for_update=True)
+    fields = body.model_dump(exclude_unset=True)
+    if "title" in fields:
+        conv.title = fields["title"]
+    if "agent_id" in fields:
+        await _ensure_agent_owned(db, user, fields["agent_id"])
+        conv.agent_id = fields["agent_id"]
+    if "model_id" in fields:
+        await _ensure_model_owned(db, user, fields["model_id"])
+        conv.model_id = fields["model_id"]
+    if fields:
+        conv.updated_at = _utcnow()
+        await db.commit()
+        await db.refresh(conv)
+    return conv
+
+
+# ---------------- Messages ----------------
+
+
+@router.get("/conversations/{id}/messages", response_model=list[MessageOut], tags=["Messages"])
+async def list_messages(
+    id: uuid.UUID,
+    after_seq: int = Query(default=0, ge=0),
+    limit: int = Query(default=30, ge=1, le=100),
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> list[MessageOut]:
+    await _get_conversation(db, user, id)
+    rows = await db.scalars(
+        select(Message)
+        .where(
+            Message.conversation_id == id,
+            Message.user_id == user.id,
+            Message.seq > after_seq,
+        )
+        .order_by(Message.seq.asc())
+        .limit(limit)
+    )
+    return [_message_out(m) for m in rows]
+
+
+@router.post(
+    "/conversations/{id}/messages",
+    status_code=status.HTTP_202_ACCEPTED,
+    response_model=MessageOut,
+    tags=["Messages"],
+)
+async def send_message(
+    id: uuid.UUID,
+    body: SendMessageRequest,
+    idempotency_key: uuid.UUID | None = Header(default=None, alias="Idempotency-Key"),
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> MessageOut | JSONResponse:
+    req_hash = _request_hash(id, body)
+    now = _utcnow()
+
+    # 1) 幂等：同键 + 同请求体 → 重放首次结果；同键 + 不同请求体 → 409
+    if idempotency_key is not None:
+        existing = await db.get(IdempotencyKey, (user.id, idempotency_key))
+        if existing is not None and existing.expires_at > now:
+            if existing.request_hash != req_hash:
+                raise ApiError("CONFLICT_IDEMPOTENCY", 409, "幂等键冲突：同一 Idempotency-Key 对应了不同请求体")
+            return JSONResponse(status_code=existing.status_code, content=existing.response)
+        if existing is not None:
+            await db.delete(existing)
+            await db.flush()
+
+    # 2) 锁定会话行，串行化本会话内的 seq 分配
+    conv = await _get_conversation(db, user, id, for_update=True)
+    if body.model_id is not None:
+        await _ensure_model_owned(db, user, body.model_id)
+    if body.reply_to is not None:
+        replied = await db.scalar(
+            select(func.count())
+            .select_from(Message)
+            .where(
+                Message.id == body.reply_to,
+                Message.conversation_id == id,
+                Message.user_id == user.id,
+            )
+        )
+        if not replied:
+            raise ApiError("RESOURCE_NOT_FOUND", 404, "被引用的消息不存在")
+
+    max_seq = await db.scalar(
+        select(func.coalesce(func.max(Message.seq), 0)).where(Message.conversation_id == id)
+    )
+    msg_metadata: dict = {}
+    if body.reply_to is not None:
+        msg_metadata["reply_to"] = str(body.reply_to)
+    msg = Message(
+        conversation_id=id,
+        user_id=user.id,
+        role="user",
+        content=body.content,
+        msg_metadata=msg_metadata,
+        seq=int(max_seq or 0) + 1,
+    )
+    db.add(msg)
+    await db.flush()
+    await db.refresh(msg)
+    out = _message_out(msg)
+
+    # 3) Outbox：同事务写 event_log（users.event_seq 原子自增分配用户内全局 seq）
+    event_seq = await db.scalar(
+        text("UPDATE users SET event_seq = event_seq + 1 WHERE id = :uid RETURNING event_seq"),
+        {"uid": user.id},
+    )
+    db.add(
+        EventLog(
+            user_id=user.id,
+            type="message.created",
+            payload={"conversation_id": str(id), "message": out.model_dump(mode="json")},
+            seq=int(event_seq or 0),
+        )
+    )
+    conv.updated_at = now
+
+    # 4) 幂等记录（与消息同事务落库）
+    if idempotency_key is not None:
+        db.add(
+            IdempotencyKey(
+                user_id=user.id,
+                key=idempotency_key,
+                request_hash=req_hash,
+                status_code=status.HTTP_202_ACCEPTED,
+                response=out.model_dump(mode="json"),
+                expires_at=now + _IDEMPOTENCY_TTL,
+            )
+        )
+
+    try:
+        await db.commit()
+    except IntegrityError as exc:
+        await db.rollback()
+        # 回滚后事务级 app.user_id 已失效，需重新设置才能通过 RLS 回读
+        await set_rls_user(db, user.id)
+        # 并发同键：另一请求已先落库 → 回读并按其结果返回
+        if idempotency_key is not None:
+            existing = await db.get(IdempotencyKey, (user.id, idempotency_key))
+            if existing is not None and existing.expires_at > _utcnow():
+                if existing.request_hash != req_hash:
+                    raise ApiError(
+                        "CONFLICT_IDEMPOTENCY", 409, "幂等键冲突：同一 Idempotency-Key 对应了不同请求体"
+                    ) from exc
+                return JSONResponse(status_code=existing.status_code, content=existing.response)
+        raise
+    return out

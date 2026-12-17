@@ -3,15 +3,17 @@ import hashlib
 import json
 import uuid
 
-from fastapi import APIRouter, Depends, Header, Query, status
+from fastapi import APIRouter, BackgroundTasks, Depends, Header, Query, status
 from fastapi.responses import JSONResponse
 from sqlalchemy import func, select, text, tuple_
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from ..agent.runner import run_agent_turn
 from ..deps import get_current_user, get_db, set_rls_user
 from ..errors import ApiError
-from ..models import Conversation, EventLog, IdempotencyKey, Message, User
+from ..events import append_event, publish_event
+from ..models import Conversation, IdempotencyKey, Message, User
 from ..pagination import decode_cursor, encode_cursor
 from ..schemas import (
     ConversationListOut,
@@ -214,6 +216,7 @@ async def list_messages(
 async def send_message(
     id: uuid.UUID,
     body: SendMessageRequest,
+    background_tasks: BackgroundTasks,
     idempotency_key: uuid.UUID | None = Header(default=None, alias="Idempotency-Key"),
     user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
@@ -269,17 +272,11 @@ async def send_message(
     out = _message_out(msg)
 
     # 3) Outbox：同事务写 event_log（users.event_seq 原子自增分配用户内全局 seq）
-    event_seq = await db.scalar(
-        text("UPDATE users SET event_seq = event_seq + 1 WHERE id = :uid RETURNING event_seq"),
-        {"uid": user.id},
-    )
-    db.add(
-        EventLog(
-            user_id=user.id,
-            type="message.created",
-            payload={"conversation_id": str(id), "message": out.model_dump(mode="json")},
-            seq=int(event_seq or 0),
-        )
+    envelope = await append_event(
+        db,
+        user.id,
+        "message.created",
+        {"conversation_id": str(id), "message": out.model_dump(mode="json")},
     )
     conv.updated_at = now
 
@@ -312,4 +309,7 @@ async def send_message(
                     ) from exc
                 return JSONResponse(status_code=existing.status_code, content=existing.response)
         raise
+    # 广播事件 + 后台触发 Agent 回合（流式增量与最终回复经 WebSocket 推送）
+    await publish_event(user.id, envelope)
+    background_tasks.add_task(run_agent_turn, user_id=user.id, conversation_id=id)
     return out

@@ -69,6 +69,8 @@ users 1 ──< event_log / tasks / tool_runs / memories / usage_records
 
 ## 4. 事件
 `message.created/delta`、`agent.status`、`conversation.updated`、`memory.updated`、`device.presence`、`task.progress`、`kb.updated`；信封含 `seq`，客户端按 `last_seen_seq` 回放。
+- 持久事件（写 `event_log`，如 `message.created`）带用户内全局 seq（≥1），可 `cursor` 回放；
+- 瞬态事件（`message.delta` / `agent.status`）不落库、不参与回放，信封 `seq=0`；`message.delta.payload.seq` 为分片序号（从 1 递增）。
 
 ---
 

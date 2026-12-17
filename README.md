@@ -49,6 +49,7 @@ DB_PASSWORD='***' bash deploy/sprint1-A-setup.sh   # venv + 依赖 + .env + /hea
 bash deploy/sprint1-B-migrate.sh                   # alembic upgrade head + 校验表/RLS（幂等，可重复执行）
 SMOKE_USER=allroad SMOKE_PASS='***' bash deploy/sprint1-C-verify.sh   # Epic C 冒烟验收（认证/设备）
 SMOKE_USER=allroad SMOKE_PASS='***' bash deploy/sprint1-D-verify.sh   # Epic D 冒烟验收（会话/消息/幂等/Outbox）
+SMOKE_USER=allroad SMOKE_PASS='***' bash deploy/sprint1-E-verify.sh   # Epic E 冒烟验收（真实模型对话/WS 流式/usage）
 ```
 
 ## 已实现接口（v0.7 契约的子集）
@@ -56,7 +57,23 @@ SMOKE_USER=allroad SMOKE_PASS='***' bash deploy/sprint1-D-verify.sh   # Epic D �
 - Auth：`POST /v1/auth/bootstrap`、`/bootstrap-status`、`/login`、`/refresh`、`GET /v1/me`、`PUT /v1/me/password`
 - Devices：`GET /v1/devices`、`DELETE /v1/devices/{device_id}`
 - Conversations：`GET/POST /v1/conversations`、`GET/PATCH /v1/conversations/{id}`（游标分页 `(updated_at,id)` keyset）
-- Messages：`GET /v1/conversations/{id}/messages?after_seq=&limit=`、`POST /v1/conversations/{id}/messages`（`Idempotency-Key` 幂等 24h；同事务写 `event_log` Outbox）
+- Messages：`GET /v1/conversations/{id}/messages?after_seq=&limit=`、`POST /v1/conversations/{id}/messages`（`Idempotency-Key` 幂等 24h；同事务写 `event_log` Outbox；后台触发 Agent 回合）
+- Agent：`POST` 消息后后台执行 LangGraph 最小图（组装上下文 → OpenAI 兼容流式 → 落库 assistant 消息 + `usage_records` + `message.created` 事件）
+- 实时：`WS /v1/stream?token=<access_token>&cursor=<last_seen_seq>`（`event_log` 回放 + Redis Pub/Sub 广播 + 心跳）
+  - 持久事件 `message.created` 带用户内 seq；瞬态 `message.delta` / `agent.status` 信封 seq=0、不参与回放
+
+## 系统默认模型（Epic G 多模型 CRUD 之前的最小接入）
+
+`backend/.env` 配置：
+
+```dotenv
+LLM_BASE_URL=https://api.example.com
+LLM_API_KEY=sk-***
+LLM_MODEL=your-model
+LLM_TIMEOUT_SECONDS=60
+```
+
+未配置时对话仍会落库用户消息，但 Agent 回合会推送 `agent.status(error, detail=MODEL_NOT_AVAILABLE)`，不会写入 assistant 消息。
 
 ## 迁移记录
 

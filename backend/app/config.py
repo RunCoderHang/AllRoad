@@ -18,6 +18,14 @@ class Settings(BaseSettings):
     log_level: str = "info"
     cors_origins: str = ""
 
+    # 系统默认模型（OpenAI 兼容端点；Epic G 多模型 CRUD 之前的 M1 最小接入）
+    llm_base_url: str | None = None
+    llm_api_key: str | None = None
+    llm_model: str | None = None
+    llm_timeout_seconds: float = 60.0
+    llm_temperature: float | None = None
+    llm_context_messages: int = 40  # 组装上下文时最多带入的历史消息条数
+
 
 @lru_cache
 def get_settings() -> Settings:

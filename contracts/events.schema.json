@@ -13,8 +13,8 @@
     },
     "seq": {
       "type": "integer",
-      "minimum": 1,
-      "description": "用户内全局单调递增序号，用于断线增量回放"
+      "minimum": 0,
+      "description": "用户内全局单调递增序号（持久事件来自 event_log，minimum=1，用于断线增量回放）；瞬态事件 message.delta / agent.status 不落库、不参与回放，seq 固定为 0"
     },
     "user_id": {
       "type": "string",

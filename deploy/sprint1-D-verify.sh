@@ -13,7 +13,8 @@ source .venv/bin/activate
 python -m pip install -q -r requirements.txt -i https://pypi.tuna.tsinghua.edu.cn/simple
 
 echo ">>> 启动服务进行 Epic D 验收 ..."
-uvicorn app.main:app --host 127.0.0.1 --port 8000 >/tmp/allroad_D.log 2>&1 &
+# 关闭模型配置，避免后台 Agent 回合干扰 D 阶段的消息序号断言（Epic E 由 sprint1-E-verify.sh 覆盖）
+LLM_BASE_URL="" LLM_API_KEY="" LLM_MODEL="" uvicorn app.main:app --host 127.0.0.1 --port 8000 >/tmp/allroad_D.log 2>&1 &
 UVPID=$!
 trap 'kill "$UVPID" 2>/dev/null || true' EXIT
 sleep 3

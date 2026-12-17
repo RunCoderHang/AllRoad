@@ -17,7 +17,7 @@ from .errors import (
     validation_error_handler,
 )
 from .redis_client import get_redis
-from .routers import auth, conversations, devices
+from .routers import auth, conversations, devices, stream
 
 _settings = get_settings()
 logger = logging.getLogger("allroad")
@@ -44,6 +44,7 @@ app.add_exception_handler(Exception, unhandled_exception_handler)
 app.include_router(auth.router)
 app.include_router(devices.router)
 app.include_router(conversations.router)
+app.include_router(stream.router)
 
 
 @app.get("/healthz")

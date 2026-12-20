@@ -15,7 +15,11 @@ type Props = {
 
 const COMMANDS: { label: string; view?: View; icon: string; action?: "new" }[] = [
   { label: "新建会话", icon: "＋", action: "new" },
+  { label: "智能体", icon: "🤖", view: "agents" },
+  { label: "技能", icon: "🧩", view: "skills" },
   { label: "模型与功能绑定", icon: "🧠", view: "models" },
+  { label: "用量与成本", icon: "📊", view: "usage" },
+  { label: "任务", icon: "🗂️", view: "tasks" },
   { label: "设备与同步", icon: "📱", view: "devices" },
   { label: "个人设置", icon: "⚙️", view: "settings" },
 ];

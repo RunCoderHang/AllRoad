@@ -7,12 +7,14 @@ import {
   endpoints,
   getAccessToken,
   getRefreshToken,
+  type Agent,
   type AvailableModel,
   type Conversation,
   type Message,
   type User,
 } from "@/lib/api";
 import { StreamClient, type ConnStatus, type StreamEvent } from "@/lib/ws";
+import AgentsView from "./AgentsView";
 import AuthScreen from "./AuthScreen";
 import ChatView from "./ChatView";
 import DevicesView from "./DevicesView";
@@ -21,6 +23,9 @@ import Placeholder from "./Placeholder";
 import QuickSearch from "./QuickSearch";
 import SettingsView from "./SettingsView";
 import Sidebar, { type View } from "./Sidebar";
+import SkillsView from "./SkillsView";
+import TasksView from "./TasksView";
+import UsageView from "./UsageView";
 
 type Streaming = { messageId: string; content: string } | null;
 type AgentStatus = { status: string; detail?: string } | null;
@@ -44,6 +49,7 @@ export default function App() {
   const [streaming, setStreaming] = useState<Streaming>(null);
   const [agentStatus, setAgentStatus] = useState<AgentStatus>(null);
   const [models, setModels] = useState<AvailableModel[]>([]);
+  const [agents, setAgents] = useState<Agent[]>([]);
   const [wsStatus, setWsStatus] = useState<ConnStatus>("offline");
   const [searchOpen, setSearchOpen] = useState(false);
   const [renameTarget, setRenameTarget] = useState<Conversation | null>(null);
@@ -85,6 +91,7 @@ export default function App() {
     setStreaming(null);
     setAgentStatus(null);
     setModels([]);
+    setAgents([]);
     setView("chat");
     setWsStatus("offline");
     wsStatusRef.current = "offline";
@@ -215,6 +222,12 @@ export default function App() {
     };
   }, [user, handleEvent, loadConversations]);
 
+  // ---------- 进入对话页时刷新智能体列表（供会话绑定选择） ----------
+  useEffect(() => {
+    if (!user || view !== "chat") return;
+    endpoints.agents().then(setAgents).catch(() => {});
+  }, [user, view]);
+
   // ---------- 会话操作 ----------
   const selectConversation = useCallback(
     async (id: string) => {
@@ -336,6 +349,45 @@ export default function App() {
     [showToast],
   );
 
+  const selectAgent = useCallback(
+    async (agentId: string | null) => {
+      let convId = activeIdRef.current;
+      try {
+        if (!convId) {
+          const c = await endpoints.createConversation({ agent_id: agentId });
+          setConversations((prev) => [c, ...prev]);
+          setActiveId(c.id);
+          activeIdRef.current = c.id;
+          setMessages([]);
+          return;
+        }
+        const updated = await endpoints.patchConversation(convId, { agent_id: agentId });
+        setConversations((prev) => prev.map((c) => (c.id === updated.id ? updated : c)));
+      } catch (e) {
+        showToast(e instanceof ApiError ? e.message : "切换智能体失败", true);
+      }
+    },
+    [showToast],
+  );
+
+  const startChatWithAgent = useCallback(
+    async (agentId: string) => {
+      try {
+        const c = await endpoints.createConversation({ agent_id: agentId });
+        setConversations((prev) => [c, ...prev]);
+        setActiveId(c.id);
+        activeIdRef.current = c.id;
+        setMessages([]);
+        setStreaming(null);
+        setAgentStatus(null);
+        setView("chat");
+      } catch (e) {
+        showToast(e instanceof ApiError ? e.message : "新建会话失败", true);
+      }
+    },
+    [showToast],
+  );
+
   const openRename = useCallback((c: Conversation | null) => {
     if (!c) return;
     setRenameTarget(c);
@@ -430,14 +482,22 @@ export default function App() {
             streaming={streaming}
             agentStatus={agentStatus}
             models={models}
+            agents={agents}
             onSelectModel={(id) => void selectModel(id)}
+            onSelectAgent={(id) => void selectAgent(id)}
             onSend={send}
             onRegenerate={(id) => void regenerate(id)}
             onRenameClick={() => openRename(activeConversation)}
             loading={loadingMessages}
           />
         )}
+        {view === "agents" && (
+          <AgentsView onToast={showToast} onStartChat={(id) => void startChatWithAgent(id)} />
+        )}
+        {view === "skills" && <SkillsView onToast={showToast} />}
         {view === "models" && <ModelsView onToast={showToast} />}
+        {view === "usage" && <UsageView onToast={showToast} />}
+        {view === "tasks" && <TasksView onToast={showToast} />}
         {view === "devices" && <DevicesView onToast={showToast} />}
         {view === "settings" && (
           <SettingsView
@@ -448,7 +508,7 @@ export default function App() {
             onToast={showToast}
           />
         )}
-        {(view === "agents" || view === "skills" || view === "knowledge") && <Placeholder view={view} />}
+        {view === "knowledge" && <Placeholder view="knowledge" />}
       </main>
 
       <QuickSearch

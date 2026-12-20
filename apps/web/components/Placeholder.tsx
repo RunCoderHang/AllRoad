@@ -1,20 +1,6 @@
 "use client";
 
-import type { View } from "./Sidebar";
-
-const CONTENT: Record<string, { title: string; desc: string; endpoints: string[]; note: string }> = {
-  agents: {
-    title: "智能体",
-    desc: "多智能体（人设 / 结构化示例 / 工具白名单 / 技能 / 知识库 / 默认模型）是产品的一等公民。",
-    endpoints: ["GET/POST /v1/agents", "GET/PATCH/DELETE /v1/agents/{id}", "POST/DELETE /v1/agents/{id}/favorite"],
-    note: "后端 Agents 接口尚未实现（契约已定义），本页为占位；会话目前已支持绑定 agent_id 并在对话时读取其 system_prompt。",
-  },
-  skills: {
-    title: "技能",
-    desc: "独立可复用的技能包（提示词 + 工具 + 知识库 + 可选模型），可被多个智能体复用。",
-    endpoints: ["GET/POST /v1/skills", "PATCH/DELETE /v1/skills/{id}"],
-    note: "后端 Skills 接口尚未实现（契约已定义），本页为占位。",
-  },
+const CONTENT = {
   knowledge: {
     title: "知识库（外接）",
     desc: "外接 RAGFlow 等知识库连接器：endpoint 可空预留、密钥加密存储、支持连通性测试与检索。",
@@ -23,7 +9,7 @@ const CONTENT: Record<string, { title: string; desc: string; endpoints: string[]
   },
 };
 
-export default function Placeholder({ view }: { view: Exclude<View, "chat" | "models" | "devices" | "settings"> }) {
+export default function Placeholder({ view }: { view: "knowledge" }) {
   const c = CONTENT[view];
   return (
     <div className="view">

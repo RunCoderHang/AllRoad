@@ -57,6 +57,88 @@ export type Device = {
   revoked: boolean;
 };
 export type TestResult = { ok: boolean; latency_ms?: number; detail?: string };
+export type AgentExample = {
+  title?: string | null;
+  user: string;
+  assistant: string;
+  enabled: boolean;
+  order: number;
+};
+export type Agent = {
+  id: string;
+  name: string;
+  icon: string | null;
+  description: string | null;
+  system_prompt: string;
+  tone: string | null;
+  opening: string | null;
+  examples: AgentExample[];
+  tool_allowlist: string[];
+  kb_connector_ids: string[];
+  default_model_id: string | null;
+  params: Record<string, unknown>;
+  skill_ids: string[];
+  enabled: boolean;
+  created_at: string;
+  updated_at: string;
+};
+export type AgentInput = {
+  name: string;
+  icon?: string | null;
+  description?: string | null;
+  system_prompt: string;
+  tone?: string | null;
+  opening?: string | null;
+  examples?: AgentExample[];
+  tool_allowlist?: string[];
+  kb_connector_ids?: string[];
+  default_model_id?: string | null;
+  params?: Record<string, unknown>;
+  skill_ids?: string[];
+  enabled?: boolean;
+};
+export type Skill = {
+  id: string;
+  name: string;
+  description: string | null;
+  system_prompt: string;
+  examples: AgentExample[];
+  tool_allowlist: string[];
+  kb_connector_ids: string[];
+  model_id: string | null;
+  enabled: boolean;
+  created_at: string;
+  updated_at: string;
+};
+export type SkillInput = {
+  name: string;
+  description?: string | null;
+  system_prompt: string;
+  examples?: AgentExample[];
+  tool_allowlist?: string[];
+  kb_connector_ids?: string[];
+  model_id?: string | null;
+  enabled?: boolean;
+};
+export type UsageSummary = {
+  user_id: string | null;
+  model_id: string | null;
+  day: string | null;
+  requests: number;
+  prompt_tokens: number;
+  completion_tokens: number;
+  cost: number;
+};
+export type UsageResponse = UsageSummary & { items: UsageSummary[] };
+export type Task = {
+  id: string;
+  conversation_id: string | null;
+  status: "queued" | "running" | "succeeded" | "failed" | "canceled";
+  progress: number;
+  result: Record<string, unknown> | null;
+  created_at: string;
+  updated_at: string;
+};
 
 export class ApiError extends Error {
   code: string;
@@ -137,7 +219,10 @@ export async function ensureAccessToken(): Promise<string | null> {
 
 type RequestOptions = { method?: string; body?: unknown; headers?: Record<string, string>; auth?: boolean; retry?: boolean };
 
-export async function api<T>(path: string, options: RequestOptions = {}): Promise<T> {
+export async function apiWithMeta<T>(
+  path: string,
+  options: RequestOptions = {},
+): Promise<{ data: T; headers: Headers }> {
   const { method = "GET", body, headers = {}, auth = true, retry = true } = options;
   const finalHeaders: Record<string, string> = { ...headers };
   if (body !== undefined) finalHeaders["Content-Type"] = "application/json";
@@ -158,12 +243,12 @@ export async function api<T>(path: string, options: RequestOptions = {}): Promis
   if (resp.status === 401 && auth && retry) {
     const pair = await refreshTokens();
     if (pair) {
-      return api<T>(path, { ...options, retry: false });
+      return apiWithMeta<T>(path, { ...options, retry: false });
     }
     emitLogout();
     throw new ApiError(401, "AUTH_TOKEN_INVALID", "登录已失效，请重新登录");
   }
-  if (resp.status === 204) return undefined as T;
+  if (resp.status === 204) return { data: undefined as T, headers: resp.headers };
   const text = await resp.text();
   let data: unknown = null;
   if (text) {
@@ -177,7 +262,12 @@ export async function api<T>(path: string, options: RequestOptions = {}): Promis
     const err = (data || {}) as { code?: string; message?: string; details?: unknown };
     throw new ApiError(resp.status, err.code || `HTTP_${resp.status}`, err.message || `请求失败（HTTP ${resp.status}）`, err.details);
   }
-  return data as T;
+  return { data: data as T, headers: resp.headers };
+}
+
+export async function api<T>(path: string, options: RequestOptions = {}): Promise<T> {
+  const { data } = await apiWithMeta<T>(path, options);
+  return data;
 }
 
 export function wsUrl(token: string, cursor: number): string {
@@ -206,9 +296,9 @@ export const endpoints = {
     api<ConversationList>(
       `/v1/conversations?limit=${limit}${cursor ? `&cursor=${encodeURIComponent(cursor)}` : ""}`,
     ),
-  createConversation: (body: { title?: string; model_id?: string | null } = {}) =>
+  createConversation: (body: { title?: string; agent_id?: string | null; model_id?: string | null } = {}) =>
     api<Conversation>("/v1/conversations", { method: "POST", body }),
-  patchConversation: (id: string, body: { title?: string; model_id?: string | null }) =>
+  patchConversation: (id: string, body: { title?: string; agent_id?: string | null; model_id?: string | null }) =>
     api<Conversation>(`/v1/conversations/${id}`, { method: "PATCH", body }),
   messages: async (conversationId: string, afterSeq = 0, limit = 100): Promise<Message[]> => {
     const all: Message[] = [];
@@ -263,4 +353,41 @@ export const endpoints = {
 
   devices: () => api<Device[]>("/v1/devices"),
   deleteDevice: (id: string) => api<void>(`/v1/devices/${id}`, { method: "DELETE" }),
+
+  agents: (params?: { favorite?: boolean; q?: string }) => {
+    const qs = new URLSearchParams();
+    if (params?.favorite !== undefined) qs.set("favorite", String(params.favorite));
+    if (params?.q) qs.set("q", params.q);
+    const suffix = qs.toString() ? `?${qs.toString()}` : "";
+    return api<Agent[]>(`/v1/agents${suffix}`);
+  },
+  createAgent: (body: AgentInput) => api<Agent>("/v1/agents", { method: "POST", body }),
+  patchAgent: (id: string, body: Partial<AgentInput>) => api<Agent>(`/v1/agents/${id}`, { method: "PATCH", body }),
+  deleteAgent: (id: string) => api<void>(`/v1/agents/${id}`, { method: "DELETE" }),
+  favoriteAgent: (id: string) => api<void>(`/v1/agents/${id}/favorite`, { method: "POST" }),
+  unfavoriteAgent: (id: string) => api<void>(`/v1/agents/${id}/favorite`, { method: "DELETE" }),
+
+  skills: () => api<Skill[]>("/v1/skills"),
+  createSkill: (body: SkillInput) => api<Skill>("/v1/skills", { method: "POST", body }),
+  patchSkill: (id: string, body: Partial<SkillInput>) => api<Skill>(`/v1/skills/${id}`, { method: "PATCH", body }),
+  deleteSkill: (id: string) => api<void>(`/v1/skills/${id}`, { method: "DELETE" }),
+
+  usage: (params?: { date_from?: string; date_to?: string }) => {
+    const qs = new URLSearchParams();
+    if (params?.date_from) qs.set("date_from", params.date_from);
+    if (params?.date_to) qs.set("date_to", params.date_to);
+    const suffix = qs.toString() ? `?${qs.toString()}` : "";
+    return api<UsageResponse>(`/v1/usage${suffix}`);
+  },
+
+  tasks: async (params?: { cursor?: string | null; limit?: number; status?: string }) => {
+    const qs = new URLSearchParams();
+    if (params?.limit) qs.set("limit", String(params.limit));
+    if (params?.status) qs.set("status", params.status);
+    if (params?.cursor) qs.set("cursor", params.cursor);
+    const suffix = qs.toString() ? `?${qs.toString()}` : "";
+    const { data, headers } = await apiWithMeta<Task[]>(`/v1/tasks${suffix}`);
+    return { items: data, nextCursor: headers.get("X-Next-Cursor") };
+  },
+  cancelTask: (id: string) => api<Task>(`/v1/tasks/${id}/cancel`, { method: "POST" }),
 };

@@ -3,7 +3,7 @@
 import type { Conversation, User } from "@/lib/api";
 import type { ConnStatus } from "@/lib/ws";
 
-export type View = "chat" | "agents" | "skills" | "knowledge" | "models" | "devices" | "settings";
+export type View = "chat" | "agents" | "skills" | "knowledge" | "models" | "usage" | "tasks" | "devices" | "settings";
 
 const NAV_ITEMS: { view: View; icon: string; label: string }[] = [
   { view: "chat", icon: "💬", label: "对话" },
@@ -11,6 +11,8 @@ const NAV_ITEMS: { view: View; icon: string; label: string }[] = [
   { view: "skills", icon: "🧩", label: "技能" },
   { view: "knowledge", icon: "📚", label: "知识库" },
   { view: "models", icon: "🧠", label: "模型" },
+  { view: "usage", icon: "📊", label: "用量与成本" },
+  { view: "tasks", icon: "🗂️", label: "任务" },
   { view: "devices", icon: "📱", label: "设备与同步" },
   { view: "settings", icon: "⚙️", label: "个人设置" },
 ];

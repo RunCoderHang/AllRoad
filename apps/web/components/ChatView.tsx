@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import type { AvailableModel, Conversation, Message } from "@/lib/api";
+import type { Agent, AvailableModel, Conversation, Message } from "@/lib/api";
 import { renderMarkdown } from "@/lib/markdown";
 
 type Streaming = { messageId: string; content: string } | null;
@@ -13,7 +13,9 @@ type Props = {
   streaming: Streaming;
   agentStatus: AgentStatus;
   models: AvailableModel[];
+  agents: Agent[];
   onSelectModel: (modelId: string | null) => void;
+  onSelectAgent: (agentId: string | null) => void;
   onSend: (text: string) => Promise<void>;
   onRegenerate: (messageId: string) => void;
   onRenameClick: () => void;
@@ -26,7 +28,9 @@ export default function ChatView({
   streaming,
   agentStatus,
   models,
+  agents,
   onSelectModel,
+  onSelectAgent,
   onSend,
   onRegenerate,
   onRenameClick,
@@ -80,6 +84,24 @@ export default function ChatView({
           </button>
         )}
         <span className="spacer" />
+        <label className="hint" style={{ whiteSpace: "nowrap" }}>智能体</label>
+        <select
+          className="select"
+          style={{ width: 150, padding: "6px 8px" }}
+          value={conversation?.agent_id || ""}
+          onChange={(e) => onSelectAgent(e.target.value || null)}
+          title="会话绑定的智能体（影响人设、示例、默认模型与温度）"
+        >
+          <option value="">通用助手</option>
+          {conversation?.agent_id && !agents.some((a) => a.id === conversation.agent_id) && (
+            <option value={conversation.agent_id}>已删除的智能体</option>
+          )}
+          {agents.map((a) => (
+            <option key={a.id} value={a.id}>
+              {a.icon ? `${a.icon} ` : ""}{a.name}
+            </option>
+          ))}
+        </select>
         <label className="hint" style={{ whiteSpace: "nowrap" }}>模型</label>
         <select
           className="select"

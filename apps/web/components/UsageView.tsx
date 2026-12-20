@@ -1,0 +1,166 @@
+"use client";
+
+import { useCallback, useEffect, useMemo, useState } from "react";
+import { ApiError, endpoints, type Model, type UsageResponse } from "@/lib/api";
+
+type Props = { onToast: (text: string, error?: boolean) => void };
+
+function utcDate(offsetDays = 0): string {
+  const d = new Date();
+  d.setUTCDate(d.getUTCDate() + offsetDays);
+  return d.toISOString().slice(0, 10);
+}
+
+function fmtCost(n: number): string {
+  if (!Number.isFinite(n) || n === 0) return "¥0";
+  if (Math.abs(n) >= 1) return `¥${n.toFixed(2)}`;
+  return `¥${n.toFixed(6)}`;
+}
+
+export default function UsageView({ onToast }: Props) {
+  const [dateFrom, setDateFrom] = useState(utcDate(-6));
+  const [dateTo, setDateTo] = useState(utcDate(0));
+  const [usage, setUsage] = useState<UsageResponse | null>(null);
+  const [models, setModels] = useState<Model[]>([]);
+  const [loading, setLoading] = useState(true);
+
+  const load = useCallback(async () => {
+    setLoading(true);
+    try {
+      const [u, ms] = await Promise.all([
+        endpoints.usage({ date_from: dateFrom || undefined, date_to: dateTo || undefined }),
+        endpoints.models(),
+      ]);
+      setUsage(u);
+      setModels(ms);
+    } catch (e) {
+      onToast(e instanceof ApiError ? e.message : "加载用量失败", true);
+    } finally {
+      setLoading(false);
+    }
+  }, [dateFrom, dateTo, onToast]);
+
+  useEffect(() => {
+    void load();
+  }, [load]);
+
+  const modelName = useMemo(() => {
+    const map = new Map(models.map((m) => [m.id, m.display_name || m.model_key]));
+    return (id: string | null) => (id ? map.get(id) || `未知模型（${id.slice(0, 8)}）` : "默认模型");
+  }, [models]);
+
+  const setRange = (days: number | null) => {
+    if (days === null) {
+      setDateFrom("");
+      setDateTo("");
+    } else if (days === 0) {
+      setDateFrom(utcDate(0));
+      setDateTo(utcDate(0));
+    } else {
+      setDateFrom(utcDate(-(days - 1)));
+      setDateTo(utcDate(0));
+    }
+  };
+
+  const totalTokens = usage ? usage.prompt_tokens + usage.completion_tokens : 0;
+
+  return (
+    <div className="view">
+      <div className="view-inner">
+        <div className="view-head">
+          <h2>用量与成本</h2>
+          <span className="spacer" />
+          <button className="btn sm" onClick={() => void load()} disabled={loading}>
+            刷新
+          </button>
+        </div>
+        <p className="view-desc">
+          统计当前账号在所选日期范围内的模型调用次数、token 用量与按模型单价估算的成本（日期按 UTC 自然日）。
+        </p>
+
+        <div className="card">
+          <div className="row" style={{ flexWrap: "wrap" }}>
+            <div className="field" style={{ marginBottom: 0 }}>
+              <label>开始日期</label>
+              <input className="input" type="date" value={dateFrom} onChange={(e) => setDateFrom(e.target.value)} />
+            </div>
+            <div className="field" style={{ marginBottom: 0 }}>
+              <label>结束日期</label>
+              <input className="input" type="date" value={dateTo} onChange={(e) => setDateTo(e.target.value)} />
+            </div>
+            <span className="spacer" />
+            <div className="row" style={{ flexWrap: "wrap" }}>
+              <button className="btn sm" onClick={() => setRange(0)}>今日</button>
+              <button className="btn sm" onClick={() => setRange(7)}>近 7 天</button>
+              <button className="btn sm" onClick={() => setRange(30)}>近 30 天</button>
+              <button className="btn sm" onClick={() => setRange(null)}>全部</button>
+            </div>
+          </div>
+        </div>
+
+        <div className="stat-grid" style={{ marginBottom: 14 }}>
+          <div className="stat">
+            <div className="n">{usage?.requests ?? 0}</div>
+            <div className="l">请求次数</div>
+          </div>
+          <div className="stat">
+            <div className="n">{totalTokens.toLocaleString()}</div>
+            <div className="l">总 tokens</div>
+          </div>
+          <div className="stat">
+            <div className="n">{usage?.prompt_tokens.toLocaleString() ?? 0}</div>
+            <div className="l">输入 tokens</div>
+          </div>
+          <div className="stat">
+            <div className="n">{fmtCost(usage?.cost ?? 0)}</div>
+            <div className="l">估算成本</div>
+          </div>
+        </div>
+
+        <div className="card">
+          <div className="card-head">
+            <div className="card-title">按日期 / 模型明细</div>
+            <span className="spacer" />
+            <span className="hint">{usage ? `${usage.items.length} 条` : ""}</span>
+          </div>
+          {loading && <div className="hint">加载中…</div>}
+          {!loading && (!usage || usage.items.length === 0) && (
+            <div className="hint">所选范围内暂无用量记录。</div>
+          )}
+          {!loading && usage && usage.items.length > 0 && (
+            <div>
+              <div className="usage-row usage-head">
+                <span>日期</span>
+                <span>模型</span>
+                <span>请求</span>
+                <span>输入 tokens</span>
+                <span>输出 tokens</span>
+                <span>成本</span>
+              </div>
+              {usage.items.map((item, idx) => (
+                <div key={`${item.day}-${item.model_id}-${idx}`} className="usage-row">
+                  <span>{item.day || "—"}</span>
+                  <span style={{ minWidth: 0, overflow: "hidden", textOverflow: "ellipsis" }}>
+                    {modelName(item.model_id)}
+                  </span>
+                  <span>{item.requests}</span>
+                  <span>{item.prompt_tokens.toLocaleString()}</span>
+                  <span>{item.completion_tokens.toLocaleString()}</span>
+                  <span>{fmtCost(item.cost)}</span>
+                </div>
+              ))}
+              <div className="usage-row" style={{ fontWeight: 600, borderBottom: "none" }}>
+                <span>合计</span>
+                <span />
+                <span>{usage.requests}</span>
+                <span>{usage.prompt_tokens.toLocaleString()}</span>
+                <span>{usage.completion_tokens.toLocaleString()}</span>
+                <span>{fmtCost(usage.cost)}</span>
+              </div>
+            </div>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+}

@@ -22,7 +22,7 @@ docs/        方案、任务拆解、环境分册、原型
 
 `apps/web`：Next.js 14（App Router + TypeScript，静态导出 `output: 'export'`），无额外 UI 依赖。
 
-- 页面/能力：首次初始化与登录（用户名+密码）、会话侧栏（分页/重命名/⌘K 本地搜索）、流式对话（WS `message.delta` / `message.created` / `agent.status`、重新生成、模型切换）、模型管理（供应商/模型/功能绑定/连通性测试）、设备与同步（远程登出）、个人设置（改密/主题）、智能体/技能/知识库占位页、深/浅主题、移动端侧栏抽屉。
+- 页面/能力：首次初始化与登录（用户名+密码）、会话侧栏（分页/重命名/⌘K 本地搜索）、流式对话（WS `message.delta` / `message.created` / `agent.status`、重新生成、模型与智能体切换）、智能体管理（CRUD/收藏/示例/技能关联/默认模型与温度/开始对话）、技能管理（CRUD/示例/工具白名单/默认模型）、模型管理（供应商/模型/功能绑定/连通性测试）、用量与成本（日期范围汇总与按天/模型明细）、任务（状态过滤/游标分页/取消）、设备与同步（远程登出）、个人设置（改密/主题）、知识库占位页、深/浅主题、移动端侧栏抽屉。
 - 本地开发：`cd apps/web && npm install && npm run dev`（默认 `http://127.0.0.1:3000`；接口默认同源 `/v1`，可用 `NEXT_PUBLIC_API_BASE` 覆盖）。
 - 构建与部署：`bash deploy/web-deploy.sh`（构建 → 上传 `apps/web/out` → 重载 nginx）；nginx 配置见 `deploy/nginx-allroad.conf`（80 端口：静态站点 + `/v1`、`/v1/stream` WS、`/healthz` 反代到 127.0.0.1:8000）。
 

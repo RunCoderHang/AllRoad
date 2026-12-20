@@ -225,3 +225,98 @@ class ModelBindingOut(BaseModel):
 
 class UpsertBindingsRequest(BaseModel):
     bindings: list[ModelBindingIn]
+
+# ---------------- Agents（智能体） ----------------
+
+
+class AgentExample(BaseModel):
+    title: str | None = Field(default=None, max_length=200)
+    user: str = Field(max_length=20000)
+    assistant: str = Field(max_length=20000)
+    enabled: bool = True
+    order: int = 0
+
+
+class AgentOut(BaseModel):
+    id: uuid.UUID
+    name: str
+    icon: str | None = None
+    description: str | None = None
+    system_prompt: str
+    tone: str | None = None
+    opening: str | None = None
+    examples: list[AgentExample] = Field(default_factory=list)
+    tool_allowlist: list[str] = Field(default_factory=list)
+    kb_connector_ids: list[uuid.UUID] = Field(default_factory=list)
+    default_model_id: uuid.UUID | None = None
+    params: dict = Field(default_factory=dict)
+    skill_ids: list[uuid.UUID] = Field(default_factory=list)
+    enabled: bool
+    created_at: datetime.datetime
+    updated_at: datetime.datetime
+
+
+class CreateAgentRequest(BaseModel):
+    name: str = Field(min_length=1, max_length=200)
+    icon: str | None = Field(default=None, max_length=500)
+    description: str | None = Field(default=None, max_length=2000)
+    system_prompt: str = Field(max_length=50000)
+    tone: str | None = Field(default=None, max_length=200)
+    opening: str | None = Field(default=None, max_length=5000)
+    examples: list[AgentExample] = Field(default_factory=list)
+    tool_allowlist: list[str] = Field(default_factory=list)
+    kb_connector_ids: list[uuid.UUID] = Field(default_factory=list)
+    default_model_id: uuid.UUID | None = None
+    params: dict = Field(default_factory=dict)
+    skill_ids: list[uuid.UUID] = Field(default_factory=list)
+    enabled: bool = True
+
+    @field_validator("name")
+    @classmethod
+    def _strip_name(cls, v: str) -> str:
+        v = v.strip()
+        if not v:
+            raise ValueError("名称不能为空")
+        return v
+
+
+class UpdateAgentRequest(BaseModel):
+    name: str | None = Field(default=None, min_length=1, max_length=200)
+    icon: str | None = Field(default=None, max_length=500)
+    description: str | None = Field(default=None, max_length=2000)
+    system_prompt: str | None = Field(default=None, max_length=50000)
+    tone: str | None = Field(default=None, max_length=200)
+    opening: str | None = Field(default=None, max_length=5000)
+    examples: list[AgentExample] | None = None
+    tool_allowlist: list[str] | None = None
+    kb_connector_ids: list[uuid.UUID] | None = None
+    default_model_id: uuid.UUID | None = None
+    params: dict | None = None
+    skill_ids: list[uuid.UUID] | None = None
+    enabled: bool | None = None
+
+    @field_validator("name")
+    @classmethod
+    def _strip_name(cls, v: str | None) -> str | None:
+        if v is None:
+            return v
+        v = v.strip()
+        if not v:
+            raise ValueError("名称不能为空")
+        return v
+
+    @model_validator(mode="after")
+    def _reject_null_non_nullable(self) -> "UpdateAgentRequest":
+        for field in (
+            "name",
+            "system_prompt",
+            "examples",
+            "tool_allowlist",
+            "kb_connector_ids",
+            "params",
+            "skill_ids",
+            "enabled",
+        ):
+            if field in self.model_fields_set and getattr(self, field) is None:
+                raise ValueError(f"{field} 不能为 null")
+        return self

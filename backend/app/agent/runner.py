@@ -21,7 +21,7 @@ from ..deps import set_rls_user
 from ..events import append_event, make_envelope, mark_delivered, publish_event
 from ..models import Conversation, Message, UsageRecord
 from ..redis_client import get_redis
-from .context import DEFAULT_SYSTEM_PROMPT, build_context
+from .context import DEFAULT_SYSTEM_PROMPT, build_agent_system_prompt, build_context
 from .model_router import resolve_model_chain
 from .providers import ChatProvider, ProviderError
 
@@ -195,20 +195,41 @@ def get_agent_graph() -> Any:
     return _compiled
 
 
-async def _load_system_prompt(db: Any, user_id: uuid.UUID, agent_id: uuid.UUID | None) -> str:
-    if agent_id is not None:
-        prompt = await db.scalar(
-            text("SELECT system_prompt FROM agents WHERE id = :id AND owner_user_id = :uid"),
+async def _load_agent_config(
+    db: Any, user_id: uuid.UUID, agent_id: uuid.UUID | None
+) -> tuple[str, dict[str, Any], uuid.UUID | None]:
+    """读取会话绑定智能体的配置：返回 (系统提示词, params, 默认模型 id)。"""
+    if agent_id is None:
+        return DEFAULT_SYSTEM_PROMPT, {}, None
+    row = (
+        await db.execute(
+            text(
+                "SELECT system_prompt, tone, examples, params, default_model_id "
+                "FROM agents WHERE id = :id AND owner_user_id = :uid"
+            ),
             {"id": agent_id, "uid": user_id},
         )
-        if isinstance(prompt, str) and prompt.strip():
-            return prompt
-    return DEFAULT_SYSTEM_PROMPT
+    ).first()
+    if row is None:
+        return DEFAULT_SYSTEM_PROMPT, {}, None
+    prompt = build_agent_system_prompt(row.system_prompt, tone=row.tone, examples=row.examples)
+    params = row.params if isinstance(row.params, dict) else {}
+    default_model_id = row.default_model_id if isinstance(row.default_model_id, uuid.UUID) else None
+    return prompt, params, default_model_id
 
 
-async def _resolve_override_model_id(conv: Conversation, rows: list[Message]) -> uuid.UUID | None:
-    """本次回合的模型覆盖：最后一条用户消息 metadata.model_id 优先，其次会话 model_id。"""
-    override: uuid.UUID | None = conv.model_id
+def _resolve_temperature(agent_params: dict[str, Any], default: float) -> float:
+    raw = agent_params.get("temperature")
+    if isinstance(raw, (int, float)) and not isinstance(raw, bool):
+        return float(raw)
+    return default
+
+
+async def _resolve_override_model_id(
+    conv: Conversation, rows: list[Message], agent_default_model_id: uuid.UUID | None = None
+) -> uuid.UUID | None:
+    """本次回合的模型覆盖：最后一条用户消息 metadata.model_id > 会话 model_id > 智能体默认模型。"""
+    override: uuid.UUID | None = conv.model_id or agent_default_model_id
     for m in reversed(rows):
         if m.role == "user":
             raw = (m.msg_metadata or {}).get("model_id")
@@ -273,7 +294,9 @@ async def _run_turn(
                 .order_by(Message.seq.asc())
             )
         )
-        system_prompt = await _load_system_prompt(db, user_id, conv.agent_id)
+        system_prompt, agent_params, agent_default_model_id = await _load_agent_config(
+            db, user_id, conv.agent_id
+        )
         messages = build_context(
             system_prompt,
             [(m.role, m.content) for m in rows],
@@ -312,7 +335,7 @@ async def _run_turn(
                 {"provider": provider, "model": model or settings.llm_model or "fake", "model_id": None}
             ]
         else:
-            override_id = await _resolve_override_model_id(conv, rows)
+            override_id = await _resolve_override_model_id(conv, rows, agent_default_model_id)
             try:
                 chain = await resolve_model_chain(
                     db, user_id, override_model_id=override_id, settings=settings
@@ -342,7 +365,7 @@ async def _run_turn(
                         "candidates": candidates,
                         "model": candidates[0]["model"],
                         "messages": messages,
-                        "temperature": settings.llm_temperature,
+                        "temperature": _resolve_temperature(agent_params, settings.llm_temperature),
                         "emit_delta": emit_delta,
                         "publish": publish_persisted,
                     }

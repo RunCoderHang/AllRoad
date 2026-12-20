@@ -19,7 +19,7 @@ from .errors import (
 )
 from .outbox import outbox_relay_loop
 from .redis_client import get_redis
-from .routers import agents, auth, conversations, devices, models, providers, skills, stream, usage
+from .routers import agents, auth, conversations, devices, models, providers, skills, stream, tasks, usage
 
 _settings = get_settings()
 logger = logging.getLogger("allroad")
@@ -62,6 +62,7 @@ app.include_router(providers.router)
 app.include_router(models.router)
 app.include_router(stream.router)
 app.include_router(usage.router)
+app.include_router(tasks.router)
 
 
 @app.get("/healthz")

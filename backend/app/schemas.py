@@ -401,3 +401,21 @@ class UsageSummaryOut(BaseModel):
 
 class UsageResponse(UsageSummaryOut):
     items: list[UsageSummaryOut] = Field(default_factory=list)
+
+
+# ---------------- Tasks（长任务） ----------------
+
+
+_TASK_STATUS = Literal["queued", "running", "succeeded", "failed", "canceled"]
+
+
+class TaskOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: uuid.UUID
+    conversation_id: uuid.UUID | None = None
+    status: _TASK_STATUS
+    progress: int = Field(ge=0, le=100)
+    result: dict | None = None
+    created_at: datetime.datetime
+    updated_at: datetime.datetime

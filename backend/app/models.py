@@ -2,7 +2,18 @@ import datetime
 import uuid
 from decimal import Decimal
 
-from sqlalchemy import BigInteger, Boolean, DateTime, ForeignKey, Integer, Numeric, String, UniqueConstraint, func
+from sqlalchemy import (
+    BigInteger,
+    Boolean,
+    DateTime,
+    ForeignKey,
+    Integer,
+    Numeric,
+    SmallInteger,
+    String,
+    UniqueConstraint,
+    func,
+)
 from sqlalchemy.dialects.postgresql import ARRAY, ENUM, JSONB, UUID
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
 
@@ -15,6 +26,7 @@ class Base(DeclarativeBase):
 USER_STATUS = ENUM("active", "disabled", name="user_status", create_type=False)
 DEVICE_PLATFORM = ENUM("web", "cli", "ios", "macos", name="device_platform", create_type=False)
 MESSAGE_ROLE = ENUM("user", "assistant", "system", "tool", name="message_role", create_type=False)
+TASK_STATUS = ENUM("queued", "running", "succeeded", "failed", "canceled", name="task_status", create_type=False)
 
 
 # sessions.revoked_reason 取值：仅 rotated 的旧令牌被再次使用才触发「复用检测」全量吊销
@@ -315,5 +327,26 @@ class UserAgentFavorite(Base):
         UUID(as_uuid=True), ForeignKey("agents.id", ondelete="CASCADE"), primary_key=True
     )
     created_at: Mapped[datetime.datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), nullable=False
+    )
+
+
+class Task(Base):
+    __tablename__ = "tasks"
+
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    user_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("users.id", ondelete="CASCADE"), nullable=False
+    )
+    conversation_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("conversations.id", ondelete="SET NULL"), nullable=True
+    )
+    status: Mapped[str] = mapped_column(TASK_STATUS, nullable=False, default="queued")
+    progress: Mapped[int] = mapped_column(SmallInteger, nullable=False, default=0)
+    result: Mapped[dict | None] = mapped_column(JSONB, nullable=True)
+    created_at: Mapped[datetime.datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), nullable=False
+    )
+    updated_at: Mapped[datetime.datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now(), nullable=False
     )

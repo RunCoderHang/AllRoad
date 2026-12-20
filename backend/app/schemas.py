@@ -320,3 +320,67 @@ class UpdateAgentRequest(BaseModel):
             if field in self.model_fields_set and getattr(self, field) is None:
                 raise ValueError(f"{field} 不能为 null")
         return self
+
+
+# ---------------- Skills（技能包） ----------------
+
+
+class SkillOut(BaseModel):
+    id: uuid.UUID
+    name: str
+    description: str | None = None
+    system_prompt: str
+    examples: list[AgentExample] = Field(default_factory=list)
+    tool_allowlist: list[str] = Field(default_factory=list)
+    kb_connector_ids: list[uuid.UUID] = Field(default_factory=list)
+    model_id: uuid.UUID | None = None
+    enabled: bool
+    created_at: datetime.datetime
+    updated_at: datetime.datetime
+
+
+class CreateSkillRequest(BaseModel):
+    name: str = Field(min_length=1, max_length=200)
+    description: str | None = Field(default=None, max_length=2000)
+    system_prompt: str = Field(max_length=50000)
+    examples: list[AgentExample] = Field(default_factory=list)
+    tool_allowlist: list[str] = Field(default_factory=list)
+    kb_connector_ids: list[uuid.UUID] = Field(default_factory=list)
+    model_id: uuid.UUID | None = None
+    enabled: bool = True
+
+    @field_validator("name")
+    @classmethod
+    def _strip_name(cls, v: str) -> str:
+        v = v.strip()
+        if not v:
+            raise ValueError("名称不能为空")
+        return v
+
+
+class UpdateSkillRequest(BaseModel):
+    name: str | None = Field(default=None, min_length=1, max_length=200)
+    description: str | None = Field(default=None, max_length=2000)
+    system_prompt: str | None = Field(default=None, max_length=50000)
+    examples: list[AgentExample] | None = None
+    tool_allowlist: list[str] | None = None
+    kb_connector_ids: list[uuid.UUID] | None = None
+    model_id: uuid.UUID | None = None
+    enabled: bool | None = None
+
+    @field_validator("name")
+    @classmethod
+    def _strip_name(cls, v: str | None) -> str | None:
+        if v is None:
+            return v
+        v = v.strip()
+        if not v:
+            raise ValueError("名称不能为空")
+        return v
+
+    @model_validator(mode="after")
+    def _reject_null_non_nullable(self) -> "UpdateSkillRequest":
+        for field in ("name", "system_prompt", "examples", "tool_allowlist", "kb_connector_ids", "enabled"):
+            if field in self.model_fields_set and getattr(self, field) is None:
+                raise ValueError(f"{field} 不能为 null")
+        return self

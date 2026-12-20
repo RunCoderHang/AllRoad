@@ -19,7 +19,7 @@ from .errors import (
 )
 from .outbox import outbox_relay_loop
 from .redis_client import get_redis
-from .routers import agents, auth, conversations, devices, models, providers, stream
+from .routers import agents, auth, conversations, devices, models, providers, skills, stream
 
 _settings = get_settings()
 logger = logging.getLogger("allroad")
@@ -55,6 +55,7 @@ app.add_exception_handler(StarletteHTTPException, http_exception_handler)  # typ
 app.add_exception_handler(Exception, unhandled_exception_handler)
 app.include_router(auth.router)
 app.include_router(agents.router)
+app.include_router(skills.router)
 app.include_router(devices.router)
 app.include_router(conversations.router)
 app.include_router(providers.router)

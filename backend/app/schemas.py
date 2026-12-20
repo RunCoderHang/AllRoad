@@ -384,3 +384,20 @@ class UpdateSkillRequest(BaseModel):
             if field in self.model_fields_set and getattr(self, field) is None:
                 raise ValueError(f"{field} 不能为 null")
         return self
+
+
+# ---------------- Usage（用量与成本） ----------------
+
+
+class UsageSummaryOut(BaseModel):
+    user_id: uuid.UUID | None = None
+    model_id: uuid.UUID | None = None
+    day: datetime.date | None = None
+    requests: int
+    prompt_tokens: int
+    completion_tokens: int
+    cost: float
+
+
+class UsageResponse(UsageSummaryOut):
+    items: list[UsageSummaryOut] = Field(default_factory=list)

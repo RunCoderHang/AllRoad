@@ -9,6 +9,7 @@ import datetime
 import logging
 import uuid
 from collections.abc import Awaitable, Callable
+from decimal import ROUND_HALF_UP, Decimal
 from typing import Any, TypedDict
 
 from langchain_core.runnables import RunnableConfig
@@ -19,7 +20,7 @@ from ..config import get_settings
 from ..db import SessionLocal
 from ..deps import set_rls_user
 from ..events import append_event, make_envelope, mark_delivered, publish_event
-from ..models import Conversation, Message, UsageRecord
+from ..models import Conversation, Message, Model, UsageRecord
 from ..redis_client import get_redis
 from .context import DEFAULT_SYSTEM_PROMPT, build_agent_system_prompt, build_context
 from .model_router import resolve_model_chain
@@ -124,6 +125,16 @@ async def _persist_node(state: AgentState, config: RunnableConfig) -> dict[str, 
 
     reply = state.get("reply") or ""
     usage = state.get("usage") or {}
+    prompt_tokens = int(usage.get("prompt_tokens", 0))
+    completion_tokens = int(usage.get("completion_tokens", 0))
+
+    cost = Decimal("0")
+    if model_id is not None:
+        model = await db.scalar(
+            select(Model).where(Model.id == model_id, Model.owner_user_id == user_id)
+        )
+        if model is not None:
+            cost = compute_cost(prompt_tokens, completion_tokens, model.price_in, model.price_out)
 
     conv = await db.scalar(
         select(Conversation)
@@ -154,9 +165,9 @@ async def _persist_node(state: AgentState, config: RunnableConfig) -> dict[str, 
             model_id=model_id,
             conversation_id=conversation_id,
             purpose="main",
-            prompt_tokens=int(usage.get("prompt_tokens", 0)),
-            completion_tokens=int(usage.get("completion_tokens", 0)),
-            cost=0,
+            prompt_tokens=prompt_tokens,
+            completion_tokens=completion_tokens,
+            cost=cost,
         )
     )
     conv.updated_at = now
@@ -218,11 +229,33 @@ async def _load_agent_config(
     return prompt, params, default_model_id
 
 
-def _resolve_temperature(agent_params: dict[str, Any], default: float) -> float:
-    raw = agent_params.get("temperature")
-    if isinstance(raw, (int, float)) and not isinstance(raw, bool):
-        return float(raw)
+def _resolve_temperature(
+    agent_params: dict[str, Any], binding_params: dict[str, Any], default: float
+) -> float:
+    """温度优先级：智能体 params.temperature > 绑定 params.temperature > 全局默认。"""
+    for source in (agent_params, binding_params):
+        raw = source.get("temperature")
+        if isinstance(raw, (int, float)) and not isinstance(raw, bool):
+            return float(raw)
     return default
+
+
+def compute_cost(
+    prompt_tokens: int,
+    completion_tokens: int,
+    price_in: Decimal | float | None,
+    price_out: Decimal | float | None,
+) -> Decimal:
+    """按 models 表单价（每百万 tokens）估算成本，保留 6 位小数。"""
+    def _price(value: Decimal | float | None) -> Decimal:
+        if value is None:
+            return Decimal("0")
+        return Decimal(str(value))
+
+    tokens_in = max(int(prompt_tokens), 0)
+    tokens_out = max(int(completion_tokens), 0)
+    total = (Decimal(tokens_in) * _price(price_in) + Decimal(tokens_out) * _price(price_out)) / Decimal(1_000_000)
+    return total.quantize(Decimal("0.000001"), rounding=ROUND_HALF_UP)
 
 
 async def _resolve_override_model_id(
@@ -330,6 +363,7 @@ async def _run_turn(
                 ),
             )
 
+        binding_params: dict[str, Any] = {}
         if provider is not None:
             candidates: list[dict[str, Any]] = [
                 {"provider": provider, "model": model or settings.llm_model or "fake", "model_id": None}
@@ -344,6 +378,8 @@ async def _run_turn(
                 logger.warning("agent turn skipped: %s", exc)
                 await emit_status("error", exc.code or "MODEL_NOT_AVAILABLE")
                 return
+            if chain:
+                binding_params = chain[0].params
             candidates = [
                 {"provider": rm.provider, "model": rm.model_key, "model_id": rm.model_id} for rm in chain
             ]
@@ -365,7 +401,9 @@ async def _run_turn(
                         "candidates": candidates,
                         "model": candidates[0]["model"],
                         "messages": messages,
-                        "temperature": _resolve_temperature(agent_params, settings.llm_temperature),
+                        "temperature": _resolve_temperature(
+                            agent_params, binding_params, settings.llm_temperature
+                        ),
                         "emit_delta": emit_delta,
                         "publish": publish_persisted,
                     }

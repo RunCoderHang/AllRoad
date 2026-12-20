@@ -85,8 +85,10 @@ def test_build_agent_system_prompt_no_valid_examples() -> None:
 
 
 def test_resolve_temperature() -> None:
-    assert _resolve_temperature({"temperature": 0.2}, 0.7) == 0.2
-    assert _resolve_temperature({"temperature": 0}, 0.7) == 0.0
-    assert _resolve_temperature({}, 0.7) == 0.7
-    assert _resolve_temperature({"temperature": "0.2"}, 0.7) == 0.7
-    assert _resolve_temperature({"temperature": True}, 0.7) == 0.7
+    assert _resolve_temperature({"temperature": 0.2}, {}, 0.7) == 0.2
+    assert _resolve_temperature({"temperature": 0}, {"temperature": 0.9}, 0.7) == 0.0
+    assert _resolve_temperature({}, {"temperature": 0.9}, 0.7) == 0.9
+    assert _resolve_temperature({}, {}, 0.7) == 0.7
+    assert _resolve_temperature({"temperature": "0.2"}, {}, 0.7) == 0.7
+    assert _resolve_temperature({"temperature": True}, {}, 0.7) == 0.7
+    assert _resolve_temperature({}, {"temperature": True}, 0.7) == 0.7

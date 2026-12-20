@@ -1,7 +1,8 @@
 """Model Router：按功能绑定（main + fallback）解析可用模型链；无绑定时回退到环境变量默认模型。"""
 import logging
 import uuid
-from dataclasses import dataclass
+from dataclasses import dataclass, field
+from typing import Any
 
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -19,6 +20,7 @@ class ResolvedModel:
     provider: ChatProvider
     model_key: str
     model_id: uuid.UUID | None = None
+    params: dict[str, Any] = field(default_factory=dict)
 
 
 async def resolve_model_chain(
@@ -40,6 +42,7 @@ async def resolve_model_chain(
     binding = await db.scalar(
         select(ModelBinding).where(ModelBinding.user_id == user_id, ModelBinding.purpose == "main")
     )
+    binding_params: dict[str, Any] = dict(binding.params or {}) if binding is not None else {}
     if binding is not None:
         for mid in [binding.model_id, *(binding.fallback_ids or [])]:
             if mid not in chain_ids:
@@ -79,6 +82,7 @@ async def resolve_model_chain(
                 ),
                 model_key=model.model_key,
                 model_id=model.id,
+                params=dict(binding_params),
             )
         )
 

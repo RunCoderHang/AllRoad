@@ -128,7 +128,7 @@ export default function UsageView({ onToast }: Props) {
             <div className="hint">所选范围内暂无用量记录。</div>
           )}
           {!loading && usage && usage.items.length > 0 && (
-            <div>
+            <div className="usage-table-wrap">
               <div className="usage-row usage-head">
                 <span>日期</span>
                 <span>模型</span>

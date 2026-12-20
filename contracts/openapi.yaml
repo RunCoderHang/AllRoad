@@ -1125,6 +1125,8 @@ components:
           items: { type: string, enum: [chat, embedding, vision, tool_calling, long_context] }
         ctx_len: { type: [integer, 'null'] }
         enabled: { type: boolean }
+        price_in: { type: [number, 'null'], description: 输入单价（每百万 tokens，用于估算成本） }
+        price_out: { type: [number, 'null'], description: 输出单价（每百万 tokens，用于估算成本） }
 
     CreateModelRequest:
       type: object
@@ -1138,6 +1140,8 @@ components:
           items: { type: string, enum: [chat, embedding, vision, tool_calling, long_context] }
         ctx_len: { type: integer }
         enabled: { type: boolean, default: true }
+        price_in: { type: number, minimum: 0, description: 输入单价（每百万 tokens） }
+        price_out: { type: number, minimum: 0, description: 输出单价（每百万 tokens） }
 
     AvailableModel:
       type: object

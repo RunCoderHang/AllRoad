@@ -84,9 +84,9 @@ export default function ChatView({
           </button>
         )}
         <span className="spacer" />
-        <label className="hint" style={{ whiteSpace: "nowrap" }}>智能体</label>
+        <label className="hint chat-select-label" style={{ whiteSpace: "nowrap" }}>智能体</label>
         <select
-          className="select"
+          className="select chat-agent-select"
           style={{ width: 150, padding: "6px 8px" }}
           value={conversation?.agent_id || ""}
           onChange={(e) => onSelectAgent(e.target.value || null)}
@@ -102,9 +102,9 @@ export default function ChatView({
             </option>
           ))}
         </select>
-        <label className="hint" style={{ whiteSpace: "nowrap" }}>模型</label>
+        <label className="hint chat-select-label" style={{ whiteSpace: "nowrap" }}>模型</label>
         <select
-          className="select"
+          className="select chat-model-select"
           style={{ width: 190, padding: "6px 8px" }}
           value={modelValue}
           onChange={(e) => onSelectModel(e.target.value || null)}

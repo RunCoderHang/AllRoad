@@ -173,6 +173,8 @@ class ModelOut(BaseModel):
     capabilities: list[str] = Field(default_factory=list)
     ctx_len: int | None = None
     enabled: bool
+    price_in: float | None = None
+    price_out: float | None = None
 
 
 _CAPABILITY = Literal["chat", "embedding", "vision", "tool_calling", "long_context"]

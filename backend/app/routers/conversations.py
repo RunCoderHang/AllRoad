@@ -46,6 +46,16 @@ def _message_out(m: Message) -> MessageOut:
     )
 
 
+def _derive_title(content: str) -> str | None:
+    """用首条用户消息生成会话标题（折叠空白，最长 30 字）。"""
+    text = " ".join(content.split()).strip()
+    if not text:
+        return None
+    if len(text) > 30:
+        return text[:30] + "…"
+    return text
+
+
 def _request_hash(conversation_id: uuid.UUID, body: SendMessageRequest) -> str:
     payload = {
         "conversation_id": str(conversation_id),
@@ -286,6 +296,15 @@ async def send_message(
         "message.created",
         {"conversation_id": str(id), "message": out.model_dump(mode="json")},
     )
+    # 首条消息：默认标题会话自动用消息内容命名，便于侧栏区分
+    title_envelope = None
+    if max_seq == 0 and conv.title == _DEFAULT_TITLE:
+        auto_title = _derive_title(body.content)
+        if auto_title:
+            conv.title = auto_title
+            title_envelope = await append_event(
+                db, user.id, "conversation.updated", {"conversation_id": str(id), "patch": {"title": auto_title}}
+            )
     conv.updated_at = now
 
     # 4) 幂等记录（与消息同事务落库）
@@ -320,6 +339,8 @@ async def send_message(
     # 广播事件（成功即标记已投递，失败由 Outbox Relay 兜底）+ 后台触发 Agent 回合
     if await publish_event(user.id, envelope):
         await mark_delivered(db, envelope["id"])
+    if title_envelope is not None and await publish_event(user.id, title_envelope):
+        await mark_delivered(db, title_envelope["id"])
     background_tasks.add_task(run_agent_turn, user_id=user.id, conversation_id=id)
     return out
 

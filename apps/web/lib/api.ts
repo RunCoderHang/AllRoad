@@ -36,6 +36,8 @@ export type Model = {
   capabilities: string[];
   ctx_len: number | null;
   enabled: boolean;
+  price_in: number | null;
+  price_out: number | null;
 };
 export type AvailableModel = {
   id: string;
@@ -339,10 +341,19 @@ export const endpoints = {
     capabilities?: string[];
     ctx_len?: number;
     enabled?: boolean;
+    price_in?: number | null;
+    price_out?: number | null;
   }) => api<Model>("/v1/models", { method: "POST", body }),
   patchModel: (
     id: string,
-    body: { display_name?: string | null; capabilities?: string[]; ctx_len?: number | null; enabled?: boolean },
+    body: {
+      display_name?: string | null;
+      capabilities?: string[];
+      ctx_len?: number | null;
+      enabled?: boolean;
+      price_in?: number | null;
+      price_out?: number | null;
+    },
   ) => api<Model>(`/v1/models/${id}`, { method: "PATCH", body }),
   deleteModel: (id: string) => api<void>(`/v1/models/${id}`, { method: "DELETE" }),
   availableModels: () => api<AvailableModel[]>("/v1/models/available"),

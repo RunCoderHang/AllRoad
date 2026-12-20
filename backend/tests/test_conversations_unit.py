@@ -3,7 +3,7 @@ import uuid
 import pytest
 from pydantic import ValidationError
 
-from app.routers.conversations import _request_hash
+from app.routers.conversations import _derive_title, _request_hash
 from app.schemas import (
     CreateConversationRequest,
     SendMessageRequest,
@@ -46,3 +46,10 @@ def test_request_hash_is_stable_and_sensitive_to_body() -> None:
     assert a == b
     assert a != c
     assert a != d
+
+
+def test_derive_title() -> None:
+    assert _derive_title("  你好\n世界  ") == "你好 世界"
+    assert _derive_title("   ") is None
+    long_text = "字" * 40
+    assert _derive_title(long_text) == "字" * 30 + "…"

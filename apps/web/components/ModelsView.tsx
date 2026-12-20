@@ -26,6 +26,8 @@ export default function ModelsView({ onToast }: Props) {
   const [mKey, setMKey] = useState("");
   const [mName, setMName] = useState("");
   const [mCaps, setMCaps] = useState<string[]>(["chat"]);
+  const [mPriceIn, setMPriceIn] = useState("");
+  const [mPriceOut, setMPriceOut] = useState("");
   // 绑定编辑
   const [mainModel, setMainModel] = useState("");
   const [fallbackIds, setFallbackIds] = useState<string[]>([]);
@@ -120,15 +122,25 @@ export default function ModelsView({ onToast }: Props) {
         onToast("请选择供应商并填写模型标识", true);
         return;
       }
+      const pi = mPriceIn.trim() === "" ? null : Number(mPriceIn);
+      const po = mPriceOut.trim() === "" ? null : Number(mPriceOut);
+      if ((pi !== null && (Number.isNaN(pi) || pi < 0)) || (po !== null && (Number.isNaN(po) || po < 0))) {
+        onToast("单价必须是非负数字", true);
+        return;
+      }
       await endpoints.createModel({
         provider_id: mProvider,
         model_key: mKey.trim(),
         display_name: mName.trim() || undefined,
         capabilities: mCaps,
         enabled: true,
+        price_in: pi,
+        price_out: po,
       });
       setMKey("");
       setMName("");
+      setMPriceIn("");
+      setMPriceOut("");
       await reload();
       onToast("模型已注册");
     });
@@ -138,6 +150,25 @@ export default function ModelsView({ onToast }: Props) {
       await endpoints.patchModel(m.id, { enabled: !m.enabled });
       await reload();
     });
+
+  const editPrice = (m: Model) => {
+    const pin = window.prompt("输入单价（元 / 百万 tokens，留空表示不设置）", m.price_in != null ? String(m.price_in) : "");
+    if (pin === null) return;
+    const pout = window.prompt("输出单价（元 / 百万 tokens，留空表示不设置）", m.price_out != null ? String(m.price_out) : "");
+    if (pout === null) return;
+    const parse = (v: string) => (v.trim() === "" ? null : Number(v));
+    const pi = parse(pin);
+    const po = parse(pout);
+    if ((pi !== null && (Number.isNaN(pi) || pi < 0)) || (po !== null && (Number.isNaN(po) || po < 0))) {
+      onToast("单价必须是非负数字", true);
+      return;
+    }
+    void guard(async () => {
+      await endpoints.patchModel(m.id, { price_in: pi, price_out: po });
+      await reload();
+      onToast("单价已更新");
+    });
+  };
 
   const removeModel = (m: Model) => {
     if (!window.confirm(`删除模型「${modelLabel(m)}」？`)) return;
@@ -277,9 +308,16 @@ export default function ModelsView({ onToast }: Props) {
                 <div className="hint">
                   {m.model_key} · {providerName(m.provider_id)} · {m.capabilities.join(", ") || "无能力标签"}
                 </div>
+                <div className="hint">
+                  单价（每百万 tokens）：
+                  {m.price_in != null || m.price_out != null
+                    ? `输入 ¥${m.price_in ?? 0} / 输出 ¥${m.price_out ?? 0}`
+                    : "未设置（用量成本按 0 估算）"}
+                </div>
               </div>
               <span className="spacer" />
               {m.enabled ? <span className="tag ok">启用</span> : <span className="tag warn">停用</span>}
+              <button className="btn sm" onClick={() => editPrice(m)} disabled={busy}>设置单价</button>
               <button className="btn sm" onClick={() => toggleModel(m)} disabled={busy}>{m.enabled ? "停用" : "启用"}</button>
               <button className="btn sm danger" onClick={() => removeModel(m)} disabled={busy}>删除</button>
             </div>
@@ -301,6 +339,32 @@ export default function ModelsView({ onToast }: Props) {
           <div className="field">
             <label>显示名称（可选）</label>
             <input className="input" value={mName} onChange={(e) => setMName(e.target.value)} placeholder="如：Agnes Flash" />
+          </div>
+          <div className="grid2">
+            <div className="field">
+              <label>输入单价（元 / 百万 tokens，可选）</label>
+              <input
+                className="input"
+                type="number"
+                min="0"
+                step="0.01"
+                value={mPriceIn}
+                onChange={(e) => setMPriceIn(e.target.value)}
+                placeholder="如：2（留空=不估算成本）"
+              />
+            </div>
+            <div className="field">
+              <label>输出单价（元 / 百万 tokens，可选）</label>
+              <input
+                className="input"
+                type="number"
+                min="0"
+                step="0.01"
+                value={mPriceOut}
+                onChange={(e) => setMPriceOut(e.target.value)}
+                placeholder="如：8（留空=不估算成本）"
+              />
+            </div>
           </div>
           <div className="field">
             <label>能力标签</label>

@@ -293,12 +293,19 @@ code { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
 .stat { background: var(--panel); border: 1px solid var(--border); border-radius: 12px; padding: 14px; }
 .stat .n { font-size: 22px; font-weight: 700; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .stat .l { font-size: 12px; color: var(--muted); margin-top: 2px; }
+.usage-table-wrap { overflow-x: auto; }
 .usage-row { display: grid; grid-template-columns: 100px minmax(120px, 1fr) 64px 110px 110px 110px; gap: 8px; align-items: center; padding: 8px 0; border-bottom: 1px solid var(--border); font-size: 13px; }
 .usage-head { color: var(--muted); font-size: 12px; }
 .progress { height: 6px; width: 140px; border-radius: 999px; background: var(--border); overflow: hidden; }
 .progress > i { display: block; height: 100%; background: var(--accent); border-radius: 999px; }
 @media (max-width: 860px) {
   .stat-grid { grid-template-columns: repeat(2, 1fr); }
-  .usage-row { grid-template-columns: 80px minmax(90px, 1fr) 44px 76px 76px 84px; font-size: 12px; gap: 4px; }
+  .usage-row { grid-template-columns: 84px minmax(110px, 1fr) 48px 84px 84px 92px; font-size: 12px; gap: 6px; min-width: 520px; }
   .modal.wide { max-width: 96vw; }
+  .chat-head { flex-wrap: wrap; row-gap: 8px; padding: 10px 12px; }
+  .chat-head .spacer { display: none; }
+  .chat-head .chat-title { max-width: calc(100% - 96px); }
+  .chat-head .chat-select-label { display: none; }
+  .chat-head select.chat-agent-select,
+  .chat-head select.chat-model-select { width: auto !important; flex: 1 1 120px; min-width: 0; }
 }

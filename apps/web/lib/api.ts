@@ -1,7 +1,7 @@
 "use client";
 
 export type User = { id: string; username: string; status: string; created_at: string };
-export type TokenPair = { access_token: string; refresh_token: string; token_type: string; expires_in: number };
+export type TokenPair = { access_token: string; refresh_token: string | null; token_type: string; expires_in: number };
 export type Conversation = {
   id: string;
   title: string;
@@ -156,14 +156,55 @@ export class ApiError extends Error {
 
 const ACCESS_KEY = "allroad_access";
 const REFRESH_KEY = "allroad_refresh";
+const AUTH_MODE_KEY = "allroad_auth_mode";
+const REQUEST_TIMEOUT_MS = 20000;
+
+let memoryAccessToken: string | null = null;
 
 export function apiBase(): string {
   return process.env.NEXT_PUBLIC_API_BASE || "";
 }
 
+function isHttpsPage(): boolean {
+  return typeof window !== "undefined" && window.location.protocol === "https:";
+}
+
+/** Web 端在 HTTPS 下使用 Cookie 模式（refresh_token 存 HttpOnly Cookie，access_token 只放内存）。 */
+export function getAuthMode(): "cookie" | "bearer" {
+  if (typeof window === "undefined") return "bearer";
+  const saved = window.localStorage.getItem(AUTH_MODE_KEY);
+  if (saved === "cookie" || saved === "bearer") return saved;
+  return isHttpsPage() ? "cookie" : "bearer";
+}
+
+function tokenModeForLogin(): "cookie" | "bearer" {
+  return isHttpsPage() ? "cookie" : "bearer";
+}
+
+function isJwtUsable(token: string): boolean {
+  try {
+    const part = token.split(".")[1];
+    if (!part) return true;
+    const b64 = part.replace(/-/g, "+").replace(/_/g, "/");
+    const padded = b64 + "=".repeat((4 - (b64.length % 4)) % 4);
+    const payload = JSON.parse(atob(padded)) as { exp?: number };
+    if (typeof payload.exp !== "number") return true;
+    return payload.exp * 1000 > Date.now() + 5000;
+  } catch {
+    return true;
+  }
+}
+
 export function getAccessToken(): string | null {
   if (typeof window === "undefined") return null;
-  return window.localStorage.getItem(ACCESS_KEY);
+  const token = memoryAccessToken || window.localStorage.getItem(ACCESS_KEY);
+  if (!token) return null;
+  if (!isJwtUsable(token)) {
+    if (memoryAccessToken === token) memoryAccessToken = null;
+    window.localStorage.removeItem(ACCESS_KEY);
+    return null;
+  }
+  return token;
 }
 
 export function getRefreshToken(): string | null {
@@ -171,14 +212,35 @@ export function getRefreshToken(): string | null {
   return window.localStorage.getItem(REFRESH_KEY);
 }
 
+export function hasSessionHint(): boolean {
+  if (typeof window === "undefined") return false;
+  if (memoryAccessToken || window.localStorage.getItem(ACCESS_KEY) || window.localStorage.getItem(REFRESH_KEY)) {
+    return true;
+  }
+  return getAuthMode() === "cookie";
+}
+
 export function setTokens(pair: TokenPair): void {
+  if (!pair.refresh_token) {
+    // Cookie 模式：refresh_token 在 HttpOnly Cookie 中，access_token 仅保存在内存
+    memoryAccessToken = pair.access_token;
+    window.localStorage.setItem(AUTH_MODE_KEY, "cookie");
+    window.localStorage.removeItem(ACCESS_KEY);
+    window.localStorage.removeItem(REFRESH_KEY);
+    return;
+  }
+  memoryAccessToken = null;
   window.localStorage.setItem(ACCESS_KEY, pair.access_token);
   window.localStorage.setItem(REFRESH_KEY, pair.refresh_token);
+  window.localStorage.setItem(AUTH_MODE_KEY, "bearer");
 }
 
 export function clearTokens(): void {
+  memoryAccessToken = null;
+  if (typeof window === "undefined") return;
   window.localStorage.removeItem(ACCESS_KEY);
   window.localStorage.removeItem(REFRESH_KEY);
+  window.localStorage.removeItem(AUTH_MODE_KEY);
 }
 
 function emitLogout(): void {
@@ -186,15 +248,42 @@ function emitLogout(): void {
   if (typeof window !== "undefined") window.dispatchEvent(new Event("allroad:logout"));
 }
 
+async function fetchWithTimeout(input: string, init: RequestInit = {}, timeoutMs = REQUEST_TIMEOUT_MS): Promise<Response> {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    return await fetch(input, { ...init, signal: controller.signal });
+  } catch (err) {
+    if (err instanceof DOMException && err.name === "AbortError") {
+      throw new ApiError(0, "TIMEOUT", "请求超时，请检查网络后重试");
+    }
+    throw new ApiError(0, "NETWORK_ERROR", "网络连接失败，请检查服务是否可达");
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 let refreshing: Promise<TokenPair | null> | null = null;
 
 export async function refreshTokens(): Promise<TokenPair | null> {
   if (refreshing) return refreshing;
   refreshing = (async () => {
-    const rt = getRefreshToken();
-    if (!rt) return null;
     try {
-      const resp = await fetch(`${apiBase()}/v1/auth/refresh`, {
+      if (getAuthMode() === "cookie") {
+        const resp = await fetchWithTimeout(`${apiBase()}/v1/auth/refresh`, {
+          method: "POST",
+          credentials: "include",
+          headers: { "X-Requested-With": "allroad-web" },
+        });
+        if (!resp.ok) return null;
+        const pair = (await resp.json()) as TokenPair;
+        memoryAccessToken = pair.access_token;
+        window.localStorage.setItem(AUTH_MODE_KEY, "cookie");
+        return pair;
+      }
+      const rt = getRefreshToken();
+      if (!rt) return null;
+      const resp = await fetchWithTimeout(`${apiBase()}/v1/auth/refresh`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ refresh_token: rt }),
@@ -219,7 +308,41 @@ export async function ensureAccessToken(): Promise<string | null> {
   return pair ? pair.access_token : null;
 }
 
-type RequestOptions = { method?: string; body?: unknown; headers?: Record<string, string>; auth?: boolean; retry?: boolean };
+/** 退出登录：先调用后端吊销当前刷新令牌/设备，再清理本地凭证（失败也清理本地）。 */
+export async function logoutSession(): Promise<void> {
+  try {
+    if (getAuthMode() === "cookie") {
+      await fetchWithTimeout(
+        `${apiBase()}/v1/auth/logout`,
+        { method: "POST", credentials: "include", headers: { "X-Requested-With": "allroad-web" } },
+        8000,
+      );
+    } else {
+      const rt = getRefreshToken();
+      await fetchWithTimeout(
+        `${apiBase()}/v1/auth/logout`,
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ refresh_token: rt }),
+        },
+        8000,
+      );
+    }
+  } catch {
+    /* 网络异常不阻塞本地退出 */
+  }
+  clearTokens();
+}
+
+type RequestOptions = {
+  method?: string;
+  body?: unknown;
+  headers?: Record<string, string>;
+  auth?: boolean;
+  retry?: boolean;
+  credentials?: RequestCredentials;
+};
 
 export async function apiWithMeta<T>(
   path: string,
@@ -232,14 +355,18 @@ export async function apiWithMeta<T>(
     const token = getAccessToken();
     if (token) finalHeaders["Authorization"] = `Bearer ${token}`;
   }
+  const credentials: RequestCredentials =
+    options.credentials ?? (getAuthMode() === "cookie" ? "include" : "same-origin");
   let resp: Response;
   try {
-    resp = await fetch(`${apiBase()}${path}`, {
+    resp = await fetchWithTimeout(`${apiBase()}${path}`, {
       method,
       headers: finalHeaders,
       body: body !== undefined ? JSON.stringify(body) : undefined,
+      credentials,
     });
-  } catch {
+  } catch (err) {
+    if (err instanceof ApiError) throw err;
     throw new ApiError(0, "NETWORK_ERROR", "网络连接失败，请检查服务是否可达");
   }
   if (resp.status === 401 && auth && retry) {
@@ -287,9 +414,20 @@ export function wsUrl(token: string, cursor: number): string {
 export const endpoints = {
   bootstrapStatus: () => api<{ initialized: boolean }>("/v1/auth/bootstrap-status", { auth: false }),
   bootstrap: (username: string, password: string) =>
-    api<TokenPair>("/v1/auth/bootstrap", { method: "POST", body: { username, password }, auth: false }),
+    api<TokenPair>("/v1/auth/bootstrap", {
+      method: "POST",
+      body: { username, password, token_mode: tokenModeForLogin() },
+      auth: false,
+      credentials: tokenModeForLogin() === "cookie" ? "include" : "same-origin",
+    }),
   login: (username: string, password: string, remember_me: boolean) =>
-    api<TokenPair>("/v1/auth/login", { method: "POST", body: { username, password, remember_me }, auth: false }),
+    api<TokenPair>("/v1/auth/login", {
+      method: "POST",
+      body: { username, password, remember_me, token_mode: tokenModeForLogin() },
+      auth: false,
+      credentials: tokenModeForLogin() === "cookie" ? "include" : "same-origin",
+    }),
+  logout: () => logoutSession(),
   me: () => api<User>("/v1/me"),
   changePassword: (current_password: string, new_password: string) =>
     api<void>("/v1/me/password", { method: "PUT", body: { current_password, new_password } }),
@@ -302,6 +440,9 @@ export const endpoints = {
     api<Conversation>("/v1/conversations", { method: "POST", body }),
   patchConversation: (id: string, body: { title?: string; agent_id?: string | null; model_id?: string | null }) =>
     api<Conversation>(`/v1/conversations/${id}`, { method: "PATCH", body }),
+  deleteConversation: (id: string) => api<void>(`/v1/conversations/${id}`, { method: "DELETE" }),
+  stopConversation: (id: string) =>
+    api<{ conversation_id: string; requested: boolean }>(`/v1/conversations/${id}/stop`, { method: "POST" }),
   messages: async (conversationId: string, afterSeq = 0, limit = 100): Promise<Message[]> => {
     const all: Message[] = [];
     let after = afterSeq;

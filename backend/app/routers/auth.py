@@ -1,7 +1,7 @@
 import datetime
 import uuid
 
-from fastapi import APIRouter, Depends, status
+from fastapi import APIRouter, Depends, Request, Response, status
 from sqlalchemy import func, select, text, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -10,6 +10,7 @@ from ..config import get_settings
 from ..deps import get_current_user, get_db, set_rls_user
 from ..errors import ApiError
 from ..models import (
+    REVOKED_LOGOUT,
     REVOKED_PASSWORD_CHANGED,
     REVOKED_REUSE_DETECTED,
     REVOKED_ROTATED,
@@ -21,6 +22,7 @@ from ..schemas import (
     BootstrapRequest,
     ChangePasswordRequest,
     LoginRequest,
+    LogoutRequest,
     RefreshRequest,
     TokenPair,
     UserOut,
@@ -39,6 +41,42 @@ _settings = get_settings()
 
 _REFRESH_TTL_REMEMBER = 30  # 天
 _REFRESH_TTL_DEFAULT = 1  # 天
+_COOKIE_NAME = "allroad_refresh"
+_COOKIE_PATH = "/v1/auth"
+_CSRF_HEADER = "x-requested-with"
+_CSRF_VALUE = "allroad-web"
+
+
+def _set_refresh_cookie(response: Response, token: str, ttl_days: int) -> None:
+    settings = get_settings()
+    response.set_cookie(
+        _COOKIE_NAME,
+        token,
+        max_age=ttl_days * 86400,
+        path=_COOKIE_PATH,
+        secure=settings.cookie_secure,
+        httponly=True,
+        samesite="strict",
+        domain=settings.cookie_domain,
+    )
+
+
+def _clear_refresh_cookie(response: Response) -> None:
+    settings = get_settings()
+    response.delete_cookie(
+        _COOKIE_NAME,
+        path=_COOKIE_PATH,
+        secure=settings.cookie_secure,
+        httponly=True,
+        samesite="strict",
+        domain=settings.cookie_domain,
+    )
+
+
+def _check_csrf(request: Request) -> None:
+    """Cookie 模式的刷新/登出要求自定义请求头，配合 SameSite=Strict 防 CSRF。"""
+    if request.headers.get(_CSRF_HEADER, "").lower() != _CSRF_VALUE:
+        raise ApiError("FORBIDDEN", 403, "缺少请求校验头")
 
 
 def _ttl_days(remember_me: bool) -> int:
@@ -104,7 +142,9 @@ async def bootstrap_status(db: AsyncSession = Depends(get_db)) -> dict:
 
 
 @router.post("/auth/bootstrap", status_code=status.HTTP_201_CREATED, response_model=TokenPair)
-async def bootstrap(body: BootstrapRequest, db: AsyncSession = Depends(get_db)) -> TokenPair:
+async def bootstrap(
+    body: BootstrapRequest, response: Response, db: AsyncSession = Depends(get_db)
+) -> TokenPair:
     # 事务级咨询锁，串行化首次初始化，避免并发创建多个账号
     await db.execute(text("SELECT pg_advisory_xact_lock(hashtext('allroad_bootstrap'))"))
     existing = await db.scalar(select(func.count()).select_from(User))
@@ -120,24 +160,45 @@ async def bootstrap(body: BootstrapRequest, db: AsyncSession = Depends(get_db)) 
     except IntegrityError as exc:
         await db.rollback()
         raise ApiError("CONFLICT", 409, "系统已初始化，不允许再次注册") from exc
+    if body.token_mode == "cookie":
+        _set_refresh_cookie(response, tokens.refresh_token or "", _REFRESH_TTL_REMEMBER)
+        return tokens.model_copy(update={"refresh_token": None})
     return tokens
 
 
 @router.post("/auth/login", response_model=TokenPair)
-async def login(body: LoginRequest, db: AsyncSession = Depends(get_db)) -> TokenPair:
+async def login(body: LoginRequest, response: Response, db: AsyncSession = Depends(get_db)) -> TokenPair:
     user = await db.scalar(select(User).where(User.username == body.username))
     if user is None or user.status != "active" or not verify_password(user.password_hash, body.password):
         raise ApiError("AUTH_INVALID_CREDENTIALS", 401, "用户名或密码错误")
-    return await _issue_tokens(db, user, body.remember_me, body.device_name, body.platform)
+    tokens = await _issue_tokens(db, user, body.remember_me, body.device_name, body.platform)
+    if body.token_mode == "cookie":
+        _set_refresh_cookie(response, tokens.refresh_token or "", _ttl_days(body.remember_me))
+        return tokens.model_copy(update={"refresh_token": None})
+    return tokens
 
 
 @router.post("/auth/refresh", response_model=TokenPair)
-async def refresh(body: RefreshRequest, db: AsyncSession = Depends(get_db)) -> TokenPair:
-    payload = decode_token(body.refresh_token, "refresh")
+async def refresh(
+    request: Request,
+    response: Response,
+    body: RefreshRequest | None = None,
+    db: AsyncSession = Depends(get_db),
+) -> TokenPair:
+    body_token = body.refresh_token if body is not None else None
+    used_cookie = not body_token
+    if used_cookie:
+        _check_csrf(request)
+        refresh_token = request.cookies.get(_COOKIE_NAME)
+    else:
+        refresh_token = body_token
+    if not refresh_token:
+        raise ApiError("AUTH_TOKEN_INVALID", 401, "缺少刷新令牌")
+    payload = decode_token(refresh_token, "refresh")
     uid = uuid.UUID(payload["sub"])
     await set_rls_user(db, uid)
 
-    token_hash = hash_token(body.refresh_token)
+    token_hash = hash_token(refresh_token)
     session = await db.scalar(select(Session).where(Session.refresh_token_hash == token_hash))
     now = _utcnow()
 
@@ -154,7 +215,13 @@ async def refresh(body: RefreshRequest, db: AsyncSession = Depends(get_db)) -> T
         session.revoked_reason = REVOKED_ROTATED
         await db.flush()
         # 同一事务内完成「吊销旧会话 + 签发新会话」
-        return await _issue_tokens(db, user, remember_me=False, device_id=old_device_id, ttl_days=ttl_days)
+        tokens = await _issue_tokens(
+            db, user, remember_me=False, device_id=old_device_id, ttl_days=ttl_days
+        )
+        if used_cookie:
+            _set_refresh_cookie(response, tokens.refresh_token or "", ttl_days)
+            return tokens.model_copy(update={"refresh_token": None})
+        return tokens
 
     # 仅「轮换出的旧令牌」被再次使用才视为泄露，触发全量吊销
     if session is not None and session.revoked_reason == REVOKED_ROTATED:
@@ -170,6 +237,54 @@ async def refresh(body: RefreshRequest, db: AsyncSession = Depends(get_db)) -> T
     if session is not None:
         raise ApiError("AUTH_TOKEN_INVALID", 401, "刷新令牌已失效，请重新登录")
     raise ApiError("AUTH_REFRESH_REUSED", 401, "刷新令牌无效或已被复用")
+
+
+@router.post("/auth/logout", status_code=status.HTTP_204_NO_CONTENT)
+async def logout(
+    request: Request,
+    response: Response,
+    body: LogoutRequest | None = None,
+    db: AsyncSession = Depends(get_db),
+) -> None:
+    """退出登录：吊销当前刷新令牌（含设备）并清除 Cookie；幂等，始终返回 204。"""
+    body_token = body.refresh_token if body is not None else None
+    used_cookie = not body_token
+    if used_cookie:
+        _check_csrf(request)
+    refresh_token = body_token or request.cookies.get(_COOKIE_NAME)
+    if refresh_token:
+        uid: uuid.UUID | None = None
+        try:
+            payload = decode_token(refresh_token, "refresh")
+            uid = uuid.UUID(payload["sub"])
+        except (ApiError, ValueError):
+            uid = None
+        if uid is not None:
+            await set_rls_user(db, uid)
+            session = await db.scalar(
+                select(Session).where(Session.refresh_token_hash == hash_token(refresh_token))
+            )
+            if session is not None:
+                if session.device_id is not None:
+                    await db.execute(
+                        update(Device)
+                        .where(Device.id == session.device_id, Device.user_id == uid)
+                        .values(revoked=True)
+                    )
+                    await db.execute(
+                        update(Session)
+                        .where(
+                            Session.user_id == uid,
+                            Session.device_id == session.device_id,
+                            Session.revoked.is_(False),
+                        )
+                        .values(revoked=True, revoked_reason=REVOKED_LOGOUT)
+                    )
+                elif not session.revoked:
+                    session.revoked = True
+                    session.revoked_reason = REVOKED_LOGOUT
+                await db.commit()
+    _clear_refresh_cookie(response)
 
 
 @router.get("/me", response_model=UserOut)

@@ -64,11 +64,34 @@ paths:
             schema: { $ref: '#/components/schemas/RefreshRequest' }
       responses:
         '200':
-          description: 新的令牌对
+          description: 新的令牌对（Cookie 模式下 refresh_token 字段为 null，新令牌通过 Set-Cookie 下发）
           content:
             application/json:
               schema: { $ref: '#/components/schemas/TokenPair' }
         '401': { $ref: '#/components/responses/Unauthorized' }
+        '403':
+          description: Cookie 模式缺少请求校验头（FORBIDDEN）
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+
+  /v1/auth/logout:
+    post:
+      tags: [Auth]
+      summary: 退出登录（吊销当前刷新令牌/设备并清除 Cookie；幂等）
+      security: []
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/LogoutRequest' }
+      responses:
+        '204': { description: 已退出（无论令牌是否有效均返回 204） }
+        '403':
+          description: Cookie 模式缺少请求校验头（FORBIDDEN）
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
 
   /v1/auth/bootstrap-status:
     get:
@@ -387,6 +410,33 @@ paths:
           content:
             application/json:
               schema: { $ref: '#/components/schemas/Conversation' }
+    delete:
+      tags: [Conversations]
+      summary: 删除会话（级联删除消息，并广播 conversation.deleted）
+      parameters:
+        - $ref: '#/components/parameters/PathId'
+      responses:
+        '204': { description: 已删除 }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  /v1/conversations/{id}/stop:
+    post:
+      tags: [Messages]
+      summary: 请求停止当前生成（协作式取消，结果经 WS 推送 agent.status=canceled）
+      parameters:
+        - $ref: '#/components/parameters/PathId'
+      responses:
+        '202':
+          description: 已请求停止
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [conversation_id, requested]
+                properties:
+                  conversation_id: { type: string, format: uuid }
+                  requested: { type: boolean }
+        '404': { $ref: '#/components/responses/NotFound' }
 
   /v1/conversations/{id}/messages:
     get:
@@ -877,19 +927,27 @@ components:
       properties:
         username: { type: string, minLength: 1 }
         password: { type: string, minLength: 8 }
-        remember_me: { type: boolean, default: false, description: "记住此设备：true 则签发长效 refresh（如 60 天），false 为会话级（如 1 天）" }
+        remember_me: { type: boolean, default: false, description: "记住此设备：true 则签发长效 refresh（如 30 天），false 为会话级（如 1 天）" }
+        device_name: { type: string }
+        platform: { type: string, enum: [web, cli, ios, macos] }
+        token_mode: { type: string, enum: [bearer, cookie], default: bearer, description: "cookie 模式：refresh_token 通过 HttpOnly Secure SameSite=Strict Cookie 下发" }
     BootstrapRequest:
       type: object
       required: [username, password]
       properties:
         username: { type: string, minLength: 1 }
         password: { type: string, minLength: 8 }
+        token_mode: { type: string, enum: [bearer, cookie], default: bearer }
 
     RefreshRequest:
       type: object
-      required: [refresh_token]
       properties:
-        refresh_token: { type: string }
+        refresh_token: { type: string, description: "bearer 模式必填；cookie 模式可省略并读取 Cookie" }
+
+    LogoutRequest:
+      type: object
+      properties:
+        refresh_token: { type: string, description: "bearer 模式传当前 refresh_token；cookie 模式可省略并读取 Cookie" }
 
     ChangePasswordRequest:
       type: object
@@ -900,10 +958,10 @@ components:
 
     TokenPair:
       type: object
-      required: [access_token, refresh_token, token_type, expires_in]
+      required: [access_token, token_type, expires_in]
       properties:
         access_token: { type: string }
-        refresh_token: { type: string }
+        refresh_token: { type: [string, 'null'], description: "bearer 模式返回；cookie 模式为 null" }
         token_type: { type: string, const: Bearer }
         expires_in: { type: integer, description: access token 有效期（秒） }
 

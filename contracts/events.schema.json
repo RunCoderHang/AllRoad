@@ -28,6 +28,7 @@
         "message.delta",
         "agent.status",
         "conversation.updated",
+        "conversation.deleted",
         "memory.updated",
         "device.presence",
         "task.progress",
@@ -59,6 +60,10 @@
     {
       "if": { "properties": { "type": { "const": "conversation.updated" } }, "required": ["type"] },
       "then": { "properties": { "payload": { "$ref": "#/$defs/ConversationUpdatedPayload" } } }
+    },
+    {
+      "if": { "properties": { "type": { "const": "conversation.deleted" } }, "required": ["type"] },
+      "then": { "properties": { "payload": { "$ref": "#/$defs/ConversationDeletedPayload" } } }
     },
     {
       "if": { "properties": { "type": { "const": "memory.updated" } }, "required": ["type"] },
@@ -163,6 +168,13 @@
         "connector_id": { "type": "string", "format": "uuid" },
         "enabled": { "type": "boolean" },
         "name": { "type": "string" }
+      }
+    },
+    "ConversationDeletedPayload": {
+      "type": "object",
+      "required": ["conversation_id"],
+      "properties": {
+        "conversation_id": { "type": "string", "format": "uuid" }
       }
     }
   }

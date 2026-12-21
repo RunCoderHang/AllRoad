@@ -26,6 +26,7 @@ type Props = {
   onSelect: (id: string) => void;
   onNew: () => void;
   onRename: (c: Conversation) => void;
+  onDelete: (c: Conversation) => void;
   onLoadMore: () => void;
   hasMore: boolean;
   loadingMore: boolean;
@@ -45,6 +46,7 @@ export default function Sidebar({
   onSelect,
   onNew,
   onRename,
+  onDelete,
   onLoadMore,
   hasMore,
   loadingMore,
@@ -102,6 +104,16 @@ export default function Sidebar({
               }}
             >
               ✎
+            </button>
+            <button
+              className="edit"
+              title="删除会话"
+              onClick={(e) => {
+                e.stopPropagation();
+                onDelete(c);
+              }}
+            >
+              🗑
             </button>
           </div>
         ))}

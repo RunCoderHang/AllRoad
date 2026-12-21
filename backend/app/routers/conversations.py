@@ -9,12 +9,13 @@ from sqlalchemy import func, select, text, tuple_
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from ..agent.runner import is_generating, run_agent_turn
+from ..agent.runner import cancel_key, is_generating, run_agent_turn
 from ..deps import get_current_user, get_db, set_rls_user
 from ..errors import ApiError
 from ..events import append_event, mark_delivered, publish_event
 from ..models import Conversation, IdempotencyKey, Message, User
 from ..pagination import decode_cursor, encode_cursor
+from ..redis_client import get_redis
 from ..schemas import (
     ConversationListOut,
     ConversationOut,
@@ -198,6 +199,37 @@ async def update_conversation(
     return conv
 
 
+@router.delete("/conversations/{id}", status_code=status.HTTP_204_NO_CONTENT, tags=["Conversations"])
+async def delete_conversation(
+    id: uuid.UUID,
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> None:
+    conv = await _get_conversation(db, user, id, for_update=True)
+    envelope = await append_event(db, user.id, "conversation.deleted", {"conversation_id": str(id)})
+    await db.delete(conv)
+    await db.commit()
+    if await publish_event(user.id, envelope):
+        await mark_delivered(db, envelope["id"])
+
+
+@router.post(
+    "/conversations/{id}/stop", status_code=status.HTTP_202_ACCEPTED, tags=["Conversations"]
+)
+async def stop_generation(
+    id: uuid.UUID,
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> dict[str, object]:
+    """请求停止当前生成：写入 Redis 取消标记，Agent 循环轮询到后中断并广播 agent.status=canceled。"""
+    await _get_conversation(db, user, id)
+    try:
+        await get_redis().set(cancel_key(id), "1", ex=120)
+    except Exception as exc:  # noqa: BLE001
+        raise ApiError("SERVICE_UNAVAILABLE", 503, "停止请求暂时不可用") from exc
+    return {"conversation_id": str(id), "requested": True}
+
+
 # ---------------- Messages ----------------
 
 
@@ -341,6 +373,10 @@ async def send_message(
         await mark_delivered(db, envelope["id"])
     if title_envelope is not None and await publish_event(user.id, title_envelope):
         await mark_delivered(db, title_envelope["id"])
+    try:
+        await get_redis().delete(cancel_key(id))
+    except Exception:  # noqa: BLE001
+        pass
     background_tasks.add_task(run_agent_turn, user_id=user.id, conversation_id=id)
     return out
 
@@ -378,5 +414,9 @@ async def regenerate_message(
     await db.delete(msg)
     conv.updated_at = _utcnow()
     await db.commit()
+    try:
+        await get_redis().delete(cancel_key(id))
+    except Exception:  # noqa: BLE001
+        pass
     background_tasks.add_task(run_agent_turn, user_id=user.id, conversation_id=id)
     return JSONResponse(status_code=status.HTTP_202_ACCEPTED, content=old.model_dump(mode="json"))

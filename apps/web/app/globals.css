@@ -221,6 +221,7 @@ code { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
 .composer textarea:focus { border-color: var(--accent); }
 .send-btn { height: 44px; width: 44px; border-radius: 12px; border: none; background: var(--accent); color: #fff; font-size: 16px; }
 .send-btn:disabled { opacity: 0.4; cursor: not-allowed; }
+.send-btn.stop { background: var(--danger); font-size: 13px; }
 .composer-hint { max-width: 860px; margin: 6px auto 0; font-size: 11px; color: var(--muted); display: flex; justify-content: space-between; gap: 8px; }
 
 /* ---------- generic views ---------- */

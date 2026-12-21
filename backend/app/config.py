@@ -17,6 +17,9 @@ class Settings(BaseSettings):
     refresh_token_ttl_days: int = 30
     log_level: str = "info"
     cors_origins: str = ""
+    # Web 端 Cookie 模式（HTTPS 下生效）：refresh_token 存 HttpOnly Cookie
+    cookie_secure: bool = True
+    cookie_domain: str | None = None
 
     # 系统默认模型（OpenAI 兼容端点；Epic G 多模型 CRUD 之前的 M1 最小接入）
     llm_base_url: str | None = None

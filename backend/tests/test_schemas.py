@@ -37,3 +37,18 @@ def test_bootstrap_password_min_length() -> None:
 def test_change_password_new_password_min_length() -> None:
     with pytest.raises(ValidationError):
         ChangePasswordRequest(current_password="old-password", new_password="1234567")
+
+
+def test_login_request_token_mode_default_and_cookie() -> None:
+    assert LoginRequest(username="allroad", password="password123").token_mode == "bearer"
+    req = LoginRequest(username="allroad", password="password123", token_mode="cookie")
+    assert req.token_mode == "cookie"
+    with pytest.raises(ValidationError):
+        LoginRequest(username="allroad", password="password123", token_mode="header")
+
+
+def test_refresh_request_token_optional() -> None:
+    from app.schemas import RefreshRequest
+
+    assert RefreshRequest().refresh_token is None
+    assert RefreshRequest(refresh_token="abc").refresh_token == "abc"

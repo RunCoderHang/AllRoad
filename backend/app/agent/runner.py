@@ -5,6 +5,7 @@
 - message.delta（瞬态，seq=0）：流式分片，payload.seq 为分片序号（从 1 递增）
 - message.created（持久，event_log 分配用户内 seq）：最终 assistant 消息
 """
+import asyncio
 import datetime
 import logging
 import uuid
@@ -33,12 +34,22 @@ class AgentState(TypedDict, total=False):
     reply: str
     usage: dict[str, int]
     error: str | None
+    canceled: bool
     model: str
     model_id: str | None
 
 
 def _generation_lock_key(conversation_id: uuid.UUID) -> str:
     return f"allroad:gen:{conversation_id}"
+
+
+def cancel_key(conversation_id: uuid.UUID) -> str:
+    """协作式取消标记：停止生成接口写入，生成循环轮询到后中断。"""
+    return f"allroad:gen:cancel:{conversation_id}"
+
+
+async def _never_cancel() -> bool:
+    return False
 
 
 async def is_generating(conversation_id: uuid.UUID) -> bool:
@@ -55,6 +66,7 @@ async def _generate_node(state: AgentState, config: RunnableConfig) -> dict[str,
     messages: list[dict[str, str]] = cfg["messages"]
     temperature: float | None = cfg.get("temperature")
     emit_delta: Callable[[str, int], Awaitable[None]] = cfg["emit_delta"]
+    should_cancel: Callable[[], Awaitable[bool]] = cfg.get("should_cancel") or _never_cancel
     # 候选模型链：优先 candidates（多模型 + fallback），兼容单 provider/model 注入
     candidates: list[dict[str, Any]] = list(cfg.get("candidates") or [])
     if not candidates:
@@ -73,16 +85,38 @@ async def _generate_node(state: AgentState, config: RunnableConfig) -> dict[str,
         provider: ChatProvider = candidate["provider"]
         model_key: str = candidate["model"]
         usage = {"prompt_tokens": 0, "completion_tokens": 0}
+        canceled = False
         try:
-            async for chunk in provider.stream_chat(messages, model=model_key, temperature=temperature):
-                if chunk.delta:
-                    parts.append(chunk.delta)
-                    chunk_index += 1
-                    await emit_delta(chunk.delta, chunk_index)
-                if chunk.prompt_tokens is not None:
-                    usage["prompt_tokens"] = int(chunk.prompt_tokens)
-                if chunk.completion_tokens is not None:
-                    usage["completion_tokens"] = int(chunk.completion_tokens)
+            agen = provider.stream_chat(messages, model=model_key, temperature=temperature).__aiter__()
+            try:
+                while True:
+                    if await should_cancel():
+                        canceled = True
+                        break
+                    try:
+                        chunk = await asyncio.wait_for(agen.__anext__(), timeout=0.5)
+                    except TimeoutError:
+                        continue
+                    except StopAsyncIteration:
+                        break
+                    if chunk.delta:
+                        parts.append(chunk.delta)
+                        chunk_index += 1
+                        await emit_delta(chunk.delta, chunk_index)
+                    if chunk.prompt_tokens is not None:
+                        usage["prompt_tokens"] = int(chunk.prompt_tokens)
+                    if chunk.completion_tokens is not None:
+                        usage["completion_tokens"] = int(chunk.completion_tokens)
+                    if await should_cancel():
+                        canceled = True
+                        break
+            finally:
+                aclose = getattr(agen, "aclose", None)
+                if aclose is not None:
+                    try:
+                        await aclose()
+                    except Exception:  # noqa: BLE001
+                        pass
         except ProviderError as exc:
             last_error = exc.code or "MODEL_NOT_AVAILABLE"
             logger.warning("model candidate failed: model=%s code=%s detail=%s", model_key, exc.code, exc)
@@ -95,10 +129,20 @@ async def _generate_node(state: AgentState, config: RunnableConfig) -> dict[str,
             if parts:
                 break
             continue
+        if canceled:
+            return {
+                "reply": "".join(parts),
+                "usage": usage,
+                "error": None,
+                "canceled": True,
+                "model": model_key,
+                "model_id": str(candidate["model_id"]) if candidate.get("model_id") else None,
+            }
         return {
             "reply": "".join(parts),
             "usage": usage,
             "error": None,
+            "canceled": False,
             "model": model_key,
             "model_id": str(candidate["model_id"]) if candidate.get("model_id") else None,
         }
@@ -107,11 +151,15 @@ async def _generate_node(state: AgentState, config: RunnableConfig) -> dict[str,
         "reply": "".join(parts),
         "usage": {"prompt_tokens": 0, "completion_tokens": 0},
         "error": last_error or "MODEL_NOT_AVAILABLE",
+        "canceled": False,
     }
 
 
 async def _persist_node(state: AgentState, config: RunnableConfig) -> dict[str, Any]:
     if state.get("error"):
+        return {}
+    canceled = bool(state.get("canceled"))
+    if canceled and not (state.get("reply") or "").strip():
         return {}
     cfg = config["configurable"]
     db = cfg["db"]
@@ -147,7 +195,9 @@ async def _persist_node(state: AgentState, config: RunnableConfig) -> dict[str, 
         select(func.coalesce(func.max(Message.seq), 0)).where(Message.conversation_id == conversation_id)
     )
     now = datetime.datetime.now(datetime.UTC)
-    metadata = {"model": model_key, "usage": usage}
+    metadata: dict[str, Any] = {"model": model_key, "usage": usage}
+    if canceled:
+        metadata["canceled"] = True
     msg = Message(
         id=assistant_id,
         conversation_id=conversation_id,
@@ -300,7 +350,7 @@ async def run_agent_turn(
         )
     finally:
         try:
-            await get_redis().delete(lock_key)
+            await get_redis().delete(lock_key, cancel_key(conversation_id))
         except Exception:  # noqa: BLE001
             logger.exception("delete generation lock failed")
 
@@ -345,6 +395,12 @@ async def _run_turn(
                 user_id,
                 make_envelope(event_id=None, seq=0, user_id=user_id, type="agent.status", payload=payload),
             )
+
+        async def should_cancel() -> bool:
+            try:
+                return bool(await get_redis().exists(cancel_key(conversation_id)))
+            except Exception:  # noqa: BLE001
+                return False
 
         async def emit_delta(delta: str, chunk_seq: int) -> None:
             await publish_event(
@@ -405,6 +461,7 @@ async def _run_turn(
                             agent_params, binding_params, settings.llm_temperature
                         ),
                         "emit_delta": emit_delta,
+                        "should_cancel": should_cancel,
                         "publish": publish_persisted,
                     }
                 },
@@ -417,5 +474,8 @@ async def _run_turn(
 
         if result.get("error"):
             await emit_status("error", str(result["error"]))
+            return
+        if result.get("canceled"):
+            await emit_status("canceled")
             return
         await emit_status("done")

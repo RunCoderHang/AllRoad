@@ -31,6 +31,7 @@ TASK_STATUS = ENUM("queued", "running", "succeeded", "failed", "canceled", name=
 
 # sessions.revoked_reason 取值：仅 rotated 的旧令牌被再次使用才触发「复用检测」全量吊销
 REVOKED_ROTATED = "rotated"
+REVOKED_LOGOUT = "logout"
 REVOKED_DEVICE_REVOKED = "device_revoked"
 REVOKED_PASSWORD_CHANGED = "password_changed"
 REVOKED_REUSE_DETECTED = "reuse_detected"

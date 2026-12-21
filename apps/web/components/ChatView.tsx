@@ -14,9 +14,12 @@ type Props = {
   agentStatus: AgentStatus;
   models: AvailableModel[];
   agents: Agent[];
+  draftAgentId: string | null;
+  draftModelId: string | null;
   onSelectModel: (modelId: string | null) => void;
   onSelectAgent: (agentId: string | null) => void;
   onSend: (text: string) => Promise<void>;
+  onStop: () => void;
   onRegenerate: (messageId: string) => void;
   onRenameClick: () => void;
   loading: boolean;
@@ -29,9 +32,12 @@ export default function ChatView({
   agentStatus,
   models,
   agents,
+  draftAgentId,
+  draftModelId,
   onSelectModel,
   onSelectAgent,
   onSend,
+  onStop,
   onRegenerate,
   onRenameClick,
   loading,
@@ -70,7 +76,9 @@ export default function ChatView({
     }
   };
 
-  const modelValue = conversation?.model_id || "";
+  const modelValue = conversation ? conversation.model_id || "" : draftModelId || "";
+  const agentValue = conversation ? conversation.agent_id || "" : draftAgentId || "";
+  const generating = Boolean(streaming) || agentStatus?.status === "thinking";
 
   return (
     <div className="chat">
@@ -88,13 +96,13 @@ export default function ChatView({
         <select
           className="select chat-agent-select"
           style={{ width: 150, padding: "6px 8px" }}
-          value={conversation?.agent_id || ""}
+          value={agentValue}
           onChange={(e) => onSelectAgent(e.target.value || null)}
           title="会话绑定的智能体（影响人设、示例、默认模型与温度）"
         >
           <option value="">通用助手</option>
-          {conversation?.agent_id && !agents.some((a) => a.id === conversation.agent_id) && (
-            <option value={conversation.agent_id}>已删除的智能体</option>
+          {agentValue && !agents.some((a) => a.id === agentValue) && (
+            <option value={agentValue}>已删除的智能体</option>
           )}
           {agents.map((a) => (
             <option key={a.id} value={a.id}>
@@ -174,6 +182,7 @@ export default function ChatView({
         {!streaming && agentStatus && (
           <div className={`status-line ${agentStatus.status === "error" ? "error" : ""}`}>
             {agentStatus.status === "thinking" && "助手思考中…"}
+            {agentStatus.status === "canceled" && "已停止生成"}
             {agentStatus.status === "error" && `生成失败：${agentStatus.detail || "MODEL_NOT_AVAILABLE"}`}
           </div>
         )}
@@ -199,9 +208,20 @@ export default function ChatView({
             placeholder="输入消息… （Enter 发送，Shift+Enter 换行）"
             rows={1}
           />
-          <button className="send-btn" onClick={() => void submit()} disabled={sending || !input.trim()} title="发送">
-            ➤
-          </button>
+          {generating ? (
+            <button className="send-btn stop" onClick={onStop} title="停止生成">
+              ■
+            </button>
+          ) : (
+            <button
+              className="send-btn"
+              onClick={() => void submit()}
+              disabled={sending || !input.trim()}
+              title="发送"
+            >
+              ➤
+            </button>
+          )}
         </div>
         <div className="composer-hint">
           <span>回复由已配置的模型生成，内容仅供参考。</span>

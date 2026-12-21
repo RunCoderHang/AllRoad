@@ -92,3 +92,24 @@ def test_resolve_temperature() -> None:
     assert _resolve_temperature({"temperature": "0.2"}, {}, 0.7) == 0.7
     assert _resolve_temperature({"temperature": True}, {}, 0.7) == 0.7
     assert _resolve_temperature({}, {"temperature": True}, 0.7) == 0.7
+
+
+def test_agent_params_validation() -> None:
+    ok = CreateAgentRequest(name="a", system_prompt="p", params={"temperature": 0, "ctx_len": 4096, "stream": True})
+    assert ok.params["temperature"] == 0
+    ok2 = CreateAgentRequest(name="b", system_prompt="p", params={"temperature": 2})
+    assert ok2.params["temperature"] == 2
+    for bad in (
+        {"temperature": 5},
+        {"temperature": -0.1},
+        {"temperature": "0.5"},
+        {"temperature": True},
+        {"ctx_len": 0},
+        {"ctx_len": 1.5},
+        {"stream": "yes"},
+    ):
+        with pytest.raises(ValidationError):
+            CreateAgentRequest(name="bad", system_prompt="p", params=bad)
+    with pytest.raises(ValidationError):
+        UpdateAgentRequest(params={"temperature": 3})
+    assert UpdateAgentRequest(params={"temperature": 1.5}).params == {"temperature": 1.5}

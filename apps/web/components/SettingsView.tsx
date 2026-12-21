@@ -96,7 +96,7 @@ export default function SettingsView({ user, theme, onTheme, onLogout, onToast }
         <div className="card">
           <div className="card-head"><div className="card-title">用量统计</div></div>
           <div className="hint">
-            后端 `/v1/usage` 接口与物化视图刷新任务尚未接入（M1 后续补齐）。目前每次对话的 token 用量已记录在 `usage_records`。
+            对话的 token 用量与估算成本可在左侧「用量与成本」页面查看，支持按日期范围与模型汇总。
           </div>
         </div>
       </div>

@@ -5,8 +5,7 @@ import {
   ApiError,
   clearTokens,
   endpoints,
-  getAccessToken,
-  getRefreshToken,
+  hasSessionHint,
   type Agent,
   type AvailableModel,
   type Conversation,
@@ -50,6 +49,9 @@ export default function App() {
   const [agentStatus, setAgentStatus] = useState<AgentStatus>(null);
   const [models, setModels] = useState<AvailableModel[]>([]);
   const [agents, setAgents] = useState<Agent[]>([]);
+  const [draftAgentId, setDraftAgentId] = useState<string | null>(null);
+  const [draftModelId, setDraftModelId] = useState<string | null>(null);
+  const [deleteTarget, setDeleteTarget] = useState<Conversation | null>(null);
   const [wsStatus, setWsStatus] = useState<ConnStatus>("offline");
   const [searchOpen, setSearchOpen] = useState(false);
   const [renameTarget, setRenameTarget] = useState<Conversation | null>(null);
@@ -92,20 +94,24 @@ export default function App() {
     setAgentStatus(null);
     setModels([]);
     setAgents([]);
+    setDraftAgentId(null);
+    setDraftModelId(null);
+    setDeleteTarget(null);
     setView("chat");
     setWsStatus("offline");
     wsStatusRef.current = "offline";
   }, []);
 
   const logout = useCallback(() => {
-    clearTokens();
-    resetSession();
+    void (async () => {
+      await endpoints.logout();
+      resetSession();
+    })();
   }, [resetSession]);
 
-  // ---------- boot: 已有 token 则恢复登录 ----------
+  // ---------- boot: 已有会话线索（token 或 Cookie 模式）则尝试恢复登录 ----------
   useEffect(() => {
-    const t = getAccessToken() || getRefreshToken();
-    if (!t) {
+    if (!hasSessionHint()) {
       setPhase("auth");
       return;
     }
@@ -193,6 +199,9 @@ export default function App() {
         } else if (p.status === "error") {
           setAgentStatus({ status: "error", detail: p.detail });
           setStreaming(null);
+        } else if (p.status === "canceled") {
+          setStreaming(null);
+          setAgentStatus({ status: "canceled" });
         } else if (p.status === "done") {
           setAgentStatus(null);
         }
@@ -200,6 +209,16 @@ export default function App() {
         setConversations((prev) =>
           prev.map((c) => (c.id === p.conversation_id ? { ...c, ...(p.patch || {}) } : c)),
         );
+      } else if (ev.type === "conversation.deleted") {
+        const cid = p.conversation_id as string;
+        setConversations((prev) => prev.filter((c) => c.id !== cid));
+        if (activeIdRef.current === cid) {
+          setActiveId(null);
+          activeIdRef.current = null;
+          setMessages([]);
+          setStreaming(null);
+          setAgentStatus(null);
+        }
       }
     },
     [loadConversations],
@@ -234,6 +253,8 @@ export default function App() {
       setActiveId(id);
       activeIdRef.current = id;
       setView("chat");
+      setDraftAgentId(null);
+      setDraftModelId(null);
       setStreaming(null);
       setAgentStatus(null);
       setMessages([]);
@@ -250,21 +271,17 @@ export default function App() {
     [showToast],
   );
 
-  const newConversation = useCallback(async () => {
-    try {
-      const c = await endpoints.createConversation({});
-      setConversations((prev) => [c, ...prev]);
-      setActiveId(c.id);
-      activeIdRef.current = c.id;
-      setMessages([]);
-      setStreaming(null);
-      setAgentStatus(null);
-      setView("chat");
-      setSidebarOpen(false);
-    } catch (e) {
-      showToast(e instanceof ApiError ? e.message : "新建会话失败", true);
-    }
-  }, [showToast]);
+  const newConversation = useCallback(() => {
+    setActiveId(null);
+    activeIdRef.current = null;
+    setMessages([]);
+    setStreaming(null);
+    setAgentStatus(null);
+    setDraftAgentId(null);
+    setDraftModelId(null);
+    setView("chat");
+    setSidebarOpen(false);
+  }, []);
 
   const loadMoreConversations = useCallback(async () => {
     if (!convCursor || loadingMore) return;
@@ -281,12 +298,17 @@ export default function App() {
       let convId = activeIdRef.current;
       try {
         if (!convId) {
-          const c = await endpoints.createConversation({});
+          const c = await endpoints.createConversation({
+            agent_id: draftAgentId,
+            model_id: draftModelId,
+          });
           convId = c.id;
           setConversations((prev) => [c, ...prev]);
           setActiveId(c.id);
           activeIdRef.current = c.id;
           setMessages([]);
+          setDraftAgentId(null);
+          setDraftModelId(null);
         }
         if (wsStatusRef.current === "connected") setAgentStatus({ status: "thinking" });
         const msg = await endpoints.sendMessage(convId, text);
@@ -303,7 +325,7 @@ export default function App() {
         showToast(e instanceof ApiError ? e.message : "发送失败", true);
       }
     },
-    [showToast, refreshMessages],
+    [showToast, refreshMessages, draftAgentId, draftModelId],
   );
 
   const regenerate = useCallback(
@@ -330,16 +352,12 @@ export default function App() {
 
   const selectModel = useCallback(
     async (modelId: string | null) => {
-      let convId = activeIdRef.current;
+      const convId = activeIdRef.current;
+      if (!convId) {
+        setDraftModelId(modelId);
+        return;
+      }
       try {
-        if (!convId) {
-          const c = await endpoints.createConversation({ model_id: modelId });
-          setConversations((prev) => [c, ...prev]);
-          setActiveId(c.id);
-          activeIdRef.current = c.id;
-          setMessages([]);
-          return;
-        }
         const updated = await endpoints.patchConversation(convId, { model_id: modelId });
         setConversations((prev) => prev.map((c) => (c.id === updated.id ? updated : c)));
       } catch (e) {
@@ -351,16 +369,12 @@ export default function App() {
 
   const selectAgent = useCallback(
     async (agentId: string | null) => {
-      let convId = activeIdRef.current;
+      const convId = activeIdRef.current;
+      if (!convId) {
+        setDraftAgentId(agentId);
+        return;
+      }
       try {
-        if (!convId) {
-          const c = await endpoints.createConversation({ agent_id: agentId });
-          setConversations((prev) => [c, ...prev]);
-          setActiveId(c.id);
-          activeIdRef.current = c.id;
-          setMessages([]);
-          return;
-        }
         const updated = await endpoints.patchConversation(convId, { agent_id: agentId });
         setConversations((prev) => prev.map((c) => (c.id === updated.id ? updated : c)));
       } catch (e) {
@@ -370,23 +384,46 @@ export default function App() {
     [showToast],
   );
 
-  const startChatWithAgent = useCallback(
-    async (agentId: string) => {
-      try {
-        const c = await endpoints.createConversation({ agent_id: agentId });
-        setConversations((prev) => [c, ...prev]);
-        setActiveId(c.id);
-        activeIdRef.current = c.id;
+  const startChatWithAgent = useCallback((agentId: string) => {
+    setActiveId(null);
+    activeIdRef.current = null;
+    setMessages([]);
+    setStreaming(null);
+    setAgentStatus(null);
+    setDraftAgentId(agentId);
+    setDraftModelId(null);
+    setView("chat");
+  }, []);
+
+  const stopGeneration = useCallback(async () => {
+    const convId = activeIdRef.current;
+    if (!convId) return;
+    try {
+      await endpoints.stopConversation(convId);
+    } catch (e) {
+      showToast(e instanceof ApiError ? e.message : "停止生成失败", true);
+    }
+  }, [showToast]);
+
+  const confirmDeleteConversation = useCallback(async () => {
+    if (!deleteTarget) return;
+    const cid = deleteTarget.id;
+    try {
+      await endpoints.deleteConversation(cid);
+      setConversations((prev) => prev.filter((c) => c.id !== cid));
+      if (activeIdRef.current === cid) {
+        setActiveId(null);
+        activeIdRef.current = null;
         setMessages([]);
         setStreaming(null);
         setAgentStatus(null);
-        setView("chat");
-      } catch (e) {
-        showToast(e instanceof ApiError ? e.message : "新建会话失败", true);
       }
-    },
-    [showToast],
-  );
+      setDeleteTarget(null);
+      showToast("会话已删除");
+    } catch (e) {
+      showToast(e instanceof ApiError ? e.message : "删除会话失败", true);
+    }
+  }, [deleteTarget, showToast]);
 
   const openRename = useCallback((c: Conversation | null) => {
     if (!c) return;
@@ -452,8 +489,9 @@ export default function App() {
         conversations={conversations}
         activeId={activeId}
         onSelect={(id) => void selectConversation(id)}
-        onNew={() => void newConversation()}
+        onNew={newConversation}
         onRename={(c) => openRename(c)}
+        onDelete={(c) => setDeleteTarget(c)}
         onLoadMore={() => void loadMoreConversations()}
         hasMore={Boolean(convCursor)}
         loadingMore={loadingMore}
@@ -483,9 +521,12 @@ export default function App() {
             agentStatus={agentStatus}
             models={models}
             agents={agents}
+            draftAgentId={draftAgentId}
+            draftModelId={draftModelId}
             onSelectModel={(id) => void selectModel(id)}
             onSelectAgent={(id) => void selectAgent(id)}
             onSend={send}
+            onStop={() => void stopGeneration()}
             onRegenerate={(id) => void regenerate(id)}
             onRenameClick={() => openRename(activeConversation)}
             loading={loadingMessages}
@@ -517,7 +558,7 @@ export default function App() {
         conversations={conversations}
         onPickConversation={(id) => void selectConversation(id)}
         onPickView={(v) => setView(v)}
-        onNew={() => void newConversation()}
+        onNew={newConversation}
       />
 
       {renameTarget && (
@@ -542,6 +583,29 @@ export default function App() {
             <div className="modal-foot">
               <button className="btn" onClick={() => setRenameTarget(null)}>取消</button>
               <button className="btn primary" onClick={() => void confirmRename()}>保存</button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {deleteTarget && (
+        <div className="modal-mask" onMouseDown={(e) => e.target === e.currentTarget && setDeleteTarget(null)}>
+          <div className="modal" style={{ maxWidth: 420 }}>
+            <div className="modal-head">
+              <div className="card-title">删除会话</div>
+            </div>
+            <div className="modal-body">
+              <div style={{ fontSize: 14 }}>
+                确定删除会话「{deleteTarget.title || "新会话"}」？该会话的全部消息将被一并删除，且不可恢复。
+              </div>
+            </div>
+            <div className="modal-foot">
+              <button className="btn" onClick={() => setDeleteTarget(null)}>
+                取消
+              </button>
+              <button className="btn danger" onClick={() => void confirmDeleteConversation()}>
+                删除
+              </button>
             </div>
           </div>
         </div>

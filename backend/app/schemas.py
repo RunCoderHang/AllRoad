@@ -8,6 +8,7 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator, model_valida
 class BootstrapRequest(BaseModel):
     username: str = Field(min_length=1, max_length=255)
     password: str = Field(min_length=8)
+    token_mode: Literal["bearer", "cookie"] = "bearer"
 
 
 class LoginRequest(BaseModel):
@@ -16,6 +17,7 @@ class LoginRequest(BaseModel):
     remember_me: bool = False
     device_name: str | None = None
     platform: Literal["web", "cli", "ios", "macos"] | None = None
+    token_mode: Literal["bearer", "cookie"] = "bearer"
 
     @model_validator(mode="after")
     def _check_device_pair(self) -> "LoginRequest":
@@ -25,7 +27,11 @@ class LoginRequest(BaseModel):
 
 
 class RefreshRequest(BaseModel):
-    refresh_token: str
+    refresh_token: str | None = None
+
+
+class LogoutRequest(BaseModel):
+    refresh_token: str | None = None
 
 
 class ChangePasswordRequest(BaseModel):
@@ -35,7 +41,7 @@ class ChangePasswordRequest(BaseModel):
 
 class TokenPair(BaseModel):
     access_token: str
-    refresh_token: str
+    refresh_token: str | None = None
     token_type: str = "Bearer"
     expires_in: int
 
@@ -217,6 +223,11 @@ class ModelBindingIn(BaseModel):
     fallback_ids: list[uuid.UUID] = Field(default_factory=list)
     params: dict = Field(default_factory=dict)
 
+    @field_validator("params")
+    @classmethod
+    def _check_params(cls, v: dict) -> dict:
+        return _validate_model_params(v) or {}
+
 
 class ModelBindingOut(BaseModel):
     purpose: str
@@ -227,6 +238,25 @@ class ModelBindingOut(BaseModel):
 
 class UpsertBindingsRequest(BaseModel):
     bindings: list[ModelBindingIn]
+
+def _validate_model_params(value: dict | None) -> dict | None:
+    """校验智能体 / 模型绑定 params：temperature ∈ [0,2]、ctx_len 正整数、stream 布尔。"""
+    if value is None:
+        return value
+    if not isinstance(value, dict):
+        raise ValueError("params 必须是对象")
+    if "temperature" in value:
+        temp = value["temperature"]
+        if isinstance(temp, bool) or not isinstance(temp, (int, float)) or not (0 <= float(temp) <= 2):
+            raise ValueError("temperature 必须在 0~2 之间")
+    if "ctx_len" in value:
+        ctx = value["ctx_len"]
+        if isinstance(ctx, bool) or not isinstance(ctx, int) or ctx < 1 or ctx > 1_000_000:
+            raise ValueError("ctx_len 必须为 1~1000000 的整数")
+    if "stream" in value and not isinstance(value["stream"], bool):
+        raise ValueError("stream 必须为布尔值")
+    return value
+
 
 # ---------------- Agents（智能体） ----------------
 
@@ -273,6 +303,11 @@ class CreateAgentRequest(BaseModel):
     skill_ids: list[uuid.UUID] = Field(default_factory=list)
     enabled: bool = True
 
+    @field_validator("params")
+    @classmethod
+    def _check_params(cls, v: dict) -> dict:
+        return _validate_model_params(v) or {}
+
     @field_validator("name")
     @classmethod
     def _strip_name(cls, v: str) -> str:
@@ -296,6 +331,11 @@ class UpdateAgentRequest(BaseModel):
     params: dict | None = None
     skill_ids: list[uuid.UUID] | None = None
     enabled: bool | None = None
+
+    @field_validator("params")
+    @classmethod
+    def _check_params(cls, v: dict | None) -> dict | None:
+        return _validate_model_params(v)
 
     @field_validator("name")
     @classmethod

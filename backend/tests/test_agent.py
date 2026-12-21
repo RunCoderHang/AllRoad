@@ -118,3 +118,57 @@ async def test_generate_node_falls_back_to_next_candidate() -> None:
     assert state["reply"] == "备用模型回复"
     assert state["model"] == "good-model"
     assert state["model_id"] == "22222222-2222-2222-2222-222222222222"
+
+
+@pytest.mark.asyncio
+async def test_generate_node_canceled_mid_stream() -> None:
+    canceled = False
+
+    async def emit_delta(delta: str, seq: int) -> None:
+        nonlocal canceled
+        canceled = True
+
+    async def should_cancel() -> bool:
+        return canceled
+
+    state = await _generate_node(
+        {},
+        {
+            "configurable": {
+                "provider": FakeProvider(reply="你好世界"),
+                "model": "fake",
+                "messages": [{"role": "user", "content": "hi"}],
+                "temperature": None,
+                "emit_delta": emit_delta,
+                "should_cancel": should_cancel,
+            }
+        },
+    )
+    assert state["canceled"] is True
+    assert state["error"] is None
+    assert state["reply"] == "你好"
+
+
+@pytest.mark.asyncio
+async def test_generate_node_canceled_before_first_chunk() -> None:
+    async def emit_delta(delta: str, seq: int) -> None:
+        return None
+
+    async def should_cancel() -> bool:
+        return True
+
+    state = await _generate_node(
+        {},
+        {
+            "configurable": {
+                "provider": FakeProvider(reply="不该输出"),
+                "model": "fake",
+                "messages": [{"role": "user", "content": "hi"}],
+                "temperature": None,
+                "emit_delta": emit_delta,
+                "should_cancel": should_cancel,
+            }
+        },
+    )
+    assert state["canceled"] is True
+    assert state["reply"] == "" and state["error"] is None

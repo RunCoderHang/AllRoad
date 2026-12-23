@@ -7,10 +7,11 @@ from fastapi import APIRouter, Depends, Query
 from sqlalchemy import Date, cast, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from ..agent.runner import compute_budget_status
 from ..deps import get_current_user, get_db
 from ..errors import ApiError
-from ..models import UsageRecord, User
-from ..schemas import UsageResponse, UsageSummaryOut
+from ..models import ModelAttempt, UsageRecord, User
+from ..schemas import ModelAttemptStatOut, UsageResponse, UsageSummaryOut
 
 router = APIRouter(prefix="/v1")
 
@@ -75,6 +76,87 @@ async def get_usage(
         total_completion += item.completion_tokens
         total_cost += item.cost
 
+    # 模型尝试统计（含降级候选的失败尝试与取消）
+    attempt_conditions = [ModelAttempt.user_id == user.id]
+    if date_from is not None:
+        attempt_conditions.append(
+            ModelAttempt.created_at
+            >= datetime.datetime.combine(date_from, datetime.time.min, tzinfo=datetime.UTC)
+        )
+    if date_to is not None:
+        attempt_conditions.append(
+            ModelAttempt.created_at
+            < datetime.datetime.combine(
+                date_to + datetime.timedelta(days=1), datetime.time.min, tzinfo=datetime.UTC
+            )
+        )
+    grouped = (
+        await db.execute(
+            select(
+                ModelAttempt.model_key.label("model_key"),
+                ModelAttempt.outcome.label("outcome"),
+                func.count().label("cnt"),
+            )
+            .where(*attempt_conditions)
+            .group_by(ModelAttempt.model_key, ModelAttempt.outcome)
+        )
+    ).all()
+    by_model: dict[str, dict[str, int]] = {}
+    attempts_total = 0
+    failed_attempts = 0
+    canceled_attempts = 0
+    for a_row in grouped:
+        bucket = by_model.setdefault(
+            a_row.model_key, {"attempts": 0, "failures": 0, "canceled": 0, "success": 0}
+        )
+        cnt = int(a_row.cnt or 0)
+        bucket["attempts"] += cnt
+        attempts_total += cnt
+        if a_row.outcome == "failed":
+            bucket["failures"] += cnt
+            failed_attempts += cnt
+        elif a_row.outcome == "canceled":
+            bucket["canceled"] += cnt
+            canceled_attempts += cnt
+        else:
+            bucket["success"] += cnt
+    model_stats = []
+    for key in sorted(by_model):
+        b = by_model[key]
+        graded = b["attempts"] - b["canceled"]
+        model_stats.append(
+            ModelAttemptStatOut(
+                model_key=key,
+                attempts=b["attempts"],
+                failures=b["failures"],
+                canceled=b["canceled"],
+                success_rate=round(b["success"] / graded, 4) if graded > 0 else 1.0,
+            )
+        )
+    fallback_requests = int(
+        await db.scalar(
+            select(func.count())
+            .select_from(ModelAttempt)
+            .where(*attempt_conditions, ModelAttempt.fallback_used.is_(True))
+        )
+        or 0
+    )
+
+    # 今日成本与预算状态（按 UTC 自然日）
+    now = datetime.datetime.now(datetime.UTC)
+    today_start = datetime.datetime.combine(now.date(), datetime.time.min, tzinfo=datetime.UTC)
+    today_cost = float(
+        await db.scalar(
+            select(func.coalesce(func.sum(UsageRecord.cost), 0)).where(
+                UsageRecord.user_id == user.id,
+                UsageRecord.created_at >= today_start,
+            )
+        )
+        or 0
+    )
+    budget = float(user.daily_cost_budget) if user.daily_cost_budget is not None else None
+    budget_status = compute_budget_status(today_cost, budget)
+
     return UsageResponse(
         user_id=user.id,
         model_id=None,
@@ -84,4 +166,12 @@ async def get_usage(
         completion_tokens=total_completion,
         cost=round(total_cost, 6),
         items=items,
+        attempts_total=attempts_total,
+        failed_attempts=failed_attempts,
+        canceled_attempts=canceled_attempts,
+        fallback_requests=fallback_requests,
+        model_stats=model_stats,
+        daily_cost_budget=budget,
+        today_cost=round(today_cost, 6),
+        budget_status=budget_status,  # type: ignore[arg-type]
     )

@@ -1,6 +1,6 @@
 from decimal import Decimal
 
-from app.agent.runner import compute_cost
+from app.agent.runner import compute_budget_status, compute_cost
 from app.schemas import UsageResponse, UsageSummaryOut
 
 
@@ -30,3 +30,12 @@ def test_usage_schema_serialization() -> None:
     )
     data = resp.model_dump()
     assert data["requests"] == 2 and data["cost"] == 0.01 and len(data["items"]) == 1
+
+
+def test_compute_budget_status_thresholds() -> None:
+    assert compute_budget_status(10, None) == "unset"
+    assert compute_budget_status(10, 0) == "unset"
+    assert compute_budget_status(7.9, 10) == "ok"
+    assert compute_budget_status(8.0, 10) == "warning"
+    assert compute_budget_status(10.0, 10) == "exceeded"
+    assert compute_budget_status(25, 10) == "exceeded"

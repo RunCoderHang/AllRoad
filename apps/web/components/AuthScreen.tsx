@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { endpoints, setTokens, type User } from "@/lib/api";
+import { ApiError, endpoints, setTokens, type User } from "@/lib/api";
 import { errorMessage } from "@/lib/errors";
 
 export default function AuthScreen({ onAuthed }: { onAuthed: (user: User) => void }) {
@@ -11,6 +11,8 @@ export default function AuthScreen({ onAuthed }: { onAuthed: (user: User) => voi
   const [password, setPassword] = useState("");
   const [password2, setPassword2] = useState("");
   const [remember, setRemember] = useState(false);
+  const [totpCode, setTotpCode] = useState("");
+  const [needTotp, setNeedTotp] = useState(false);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
 
@@ -53,11 +55,15 @@ export default function AuthScreen({ onAuthed }: { onAuthed: (user: User) => voi
       const tokens =
         mode === "bootstrap"
           ? await endpoints.bootstrap(username.trim(), password)
-          : await endpoints.login(username.trim(), password, remember);
+          : await endpoints.login(username.trim(), password, remember, needTotp ? totpCode.trim() : undefined);
       setTokens(tokens);
       const me = await endpoints.me();
       onAuthed(me);
     } catch (err) {
+      if (mode !== "bootstrap" && err instanceof ApiError && (err.code === "TOTP_REQUIRED" || err.code === "TOTP_INVALID")) {
+        setNeedTotp(true);
+        if (err.code === "TOTP_INVALID") setTotpCode("");
+      }
       setError(errorMessage(err, "请求失败，请稍后重试"));
     } finally {
       setBusy(false);
@@ -112,6 +118,21 @@ export default function AuthScreen({ onAuthed }: { onAuthed: (user: User) => voi
                   onChange={(e) => setPassword2(e.target.value)}
                   placeholder="再次输入密码"
                   autoComplete="new-password"
+                />
+              </div>
+            )}
+            {mode === "login" && needTotp && (
+              <div className="field">
+                <label htmlFor="login-totp-input">二次验证动态码</label>
+                <input
+                  id="login-totp-input"
+                  className="input"
+                  inputMode="numeric"
+                  autoComplete="one-time-code"
+                  maxLength={6}
+                  placeholder="输入验证器 6 位验证码"
+                  value={totpCode}
+                  onChange={(e) => setTotpCode(e.target.value.replace(/\D/g, ""))}
                 />
               </div>
             )}

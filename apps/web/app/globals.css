@@ -371,3 +371,12 @@ code { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
   .side-manage-toggle { padding: 10px 12px; }
   .trend-chart { gap: 3px; }
 }
+
+.budget-banner.exceeded { border-color: rgba(248, 113, 113, 0.45); }
+.budget-banner.warning { border-color: rgba(251, 191, 36, 0.45); }
+.budget-banner.ok { border-color: rgba(52, 211, 153, 0.3); }
+.budget-bar-wrap { margin-top: 10px; height: 6px; border-radius: 3px; background: rgba(128, 128, 128, 0.2); overflow: hidden; }
+.budget-bar { height: 100%; border-radius: 3px; transition: width 0.3s; }
+.budget-bar.ok { background: var(--accent, #34d399); }
+.budget-bar.warning { background: #fbbf24; }
+.budget-bar.exceeded { background: #f87171; }

@@ -21,7 +21,7 @@ from ..config import get_settings
 from ..db import SessionLocal
 from ..deps import set_rls_user
 from ..events import append_event, make_envelope, mark_delivered, publish_event
-from ..models import Conversation, Message, Model, UsageRecord
+from ..models import Conversation, Message, Model, ModelAttempt, UsageRecord, User
 from ..redis_client import get_redis
 from .context import DEFAULT_SYSTEM_PROMPT, build_agent_system_prompt, build_context
 from .model_router import resolve_model_chain
@@ -39,6 +39,7 @@ class AgentState(TypedDict, total=False):
     attempts: list[str]
     model: str
     model_id: str | None
+    attempt_records: list[dict[str, Any]]
 
 
 def _generation_lock_key(conversation_id: uuid.UUID) -> str:
@@ -98,6 +99,18 @@ async def _generate_node(state: AgentState, config: RunnableConfig) -> dict[str,
     chunk_index = 0
     last_error: str | None = None
     attempted: list[str] = []
+    records: list[dict[str, Any]] = []
+
+    def _note(key: str, cid: Any, outcome: str, code: str | None = None) -> None:
+        records.append(
+            {
+                "model_key": key,
+                "model_id": str(cid) if cid else None,
+                "outcome": outcome,
+                "error_code": code,
+            }
+        )
+
     for candidate in candidates:
         provider: ChatProvider = candidate["provider"]
         model_key: str = candidate["model"]
@@ -156,17 +169,20 @@ async def _generate_node(state: AgentState, config: RunnableConfig) -> dict[str,
                         pass
         except ProviderError as exc:
             last_error = exc.code or "MODEL_NOT_AVAILABLE"
+            _note(model_key, candidate.get("model_id"), "failed", last_error)
             logger.warning("model candidate failed: model=%s code=%s detail=%s", model_key, exc.code, exc)
             if parts:
                 break  # 已输出部分内容，无法再切换候选
             continue
         except Exception:  # noqa: BLE001
             last_error = "MODEL_NOT_AVAILABLE"
+            _note(model_key, candidate.get("model_id"), "failed", last_error)
             logger.exception("model candidate unexpected error: model=%s", model_key)
             if parts:
                 break
             continue
         if canceled:
+            _note(model_key, candidate.get("model_id"), "canceled")
             return {
                 "reply": "".join(parts),
                 "usage": usage,
@@ -176,7 +192,9 @@ async def _generate_node(state: AgentState, config: RunnableConfig) -> dict[str,
                 "attempts": attempted,
                 "model": model_key,
                 "model_id": str(candidate["model_id"]) if candidate.get("model_id") else None,
+                "attempt_records": records,
             }
+        _note(model_key, candidate.get("model_id"), "success")
         return {
             "reply": "".join(parts),
             "usage": usage,
@@ -186,6 +204,7 @@ async def _generate_node(state: AgentState, config: RunnableConfig) -> dict[str,
             "attempts": attempted,
             "model": model_key,
             "model_id": str(candidate["model_id"]) if candidate.get("model_id") else None,
+            "attempt_records": records,
         }
 
     return {
@@ -195,6 +214,7 @@ async def _generate_node(state: AgentState, config: RunnableConfig) -> dict[str,
         "canceled": False,
         "fallback_used": False,
         "attempts": attempted,
+        "attempt_records": records,
     }
 
 
@@ -246,17 +266,7 @@ async def _persist_node(state: AgentState, config: RunnableConfig) -> dict[str, 
     }
     if canceled:
         metadata["canceled"] = True
-    msg = Message(
-        id=assistant_id,
-        conversation_id=conversation_id,
-        user_id=user_id,
-        role="assistant",
-        content=reply,
-        msg_metadata=metadata,
-        seq=int(max_seq or 0) + 1,
-        created_at=now,
-    )
-    db.add(msg)
+
     db.add(
         UsageRecord(
             user_id=user_id,
@@ -268,6 +278,46 @@ async def _persist_node(state: AgentState, config: RunnableConfig) -> dict[str, 
             cost=cost,
         )
     )
+    await db.flush()
+    # 每日预算：达到 80% 提醒，超过 100% 标记 exceeded（只提醒不阻断）
+    budget_raw = await db.scalar(select(User.daily_cost_budget).where(User.id == user_id))
+    budget_val = float(budget_raw) if budget_raw is not None else 0.0
+    if budget_val > 0:
+        day_start = datetime.datetime.combine(now.date(), datetime.time.min, tzinfo=datetime.UTC)
+        today_total = float(
+            await db.scalar(
+                select(func.coalesce(func.sum(UsageRecord.cost), 0)).where(
+                    UsageRecord.user_id == user_id,
+                    UsageRecord.created_at >= day_start,
+                )
+            )
+            or 0
+        )
+        bstatus = compute_budget_status(today_total, budget_val)
+        if bstatus == "exceeded":
+            metadata["budget_status"] = "exceeded"
+            logger.warning(
+                "daily cost budget exceeded: user=%s today_cost=%.6f budget=%s",
+                user_id,
+                today_total,
+                budget_val,
+            )
+        elif bstatus == "warning":
+            metadata["budget_status"] = "warning"
+    if budget_val > 0:
+        metadata["today_cost"] = round(today_total, 6)
+
+    msg = Message(
+        id=assistant_id,
+        conversation_id=conversation_id,
+        user_id=user_id,
+        role="assistant",
+        content=reply,
+        msg_metadata=metadata,
+        seq=int(max_seq or 0) + 1,
+        created_at=now,
+    )
+    db.add(msg)
     conv.updated_at = now
     await db.flush()
 
@@ -336,6 +386,18 @@ def _resolve_temperature(
         if isinstance(raw, (int, float)) and not isinstance(raw, bool):
             return float(raw)
     return default
+
+
+def compute_budget_status(today_cost: float, budget: float | None) -> str:
+    """预算状态：未设置 -> unset；>=100% -> exceeded；>=80% -> warning；其余 ok。"""
+    if budget is None or budget <= 0:
+        return "unset"
+    ratio = today_cost / budget
+    if ratio >= 1:
+        return "exceeded"
+    if ratio >= 0.8:
+        return "warning"
+    return "ok"
 
 
 def compute_cost(
@@ -519,6 +581,32 @@ async def _run_turn(
             await db.rollback()
             await emit_status("error", "MODEL_NOT_AVAILABLE")
             return
+
+        records: list[dict[str, Any]] = list(result.get("attempt_records") or [])
+        if records:
+            fallback = bool(result.get("fallback_used"))
+            for idx, rec in enumerate(records):
+                is_last = idx == len(records) - 1
+                raw_mid = rec.get("model_id")
+                try:
+                    db.add(
+                        ModelAttempt(
+                            user_id=user_id,
+                            conversation_id=conversation_id,
+                            model_key=str(rec["model_key"])[:200],
+                            model_id=uuid.UUID(raw_mid) if raw_mid else None,
+                            outcome=str(rec.get("outcome") or "failed")[:16],
+                            error_code=rec.get("error_code"),
+                            fallback_used=bool(fallback and is_last),
+                        )
+                    )
+                except Exception:  # noqa: BLE001
+                    logger.exception("build model attempt record failed")
+            try:
+                await db.commit()
+            except Exception:  # noqa: BLE001
+                logger.exception("persist model attempts failed")
+                await db.rollback()
 
         if result.get("error"):
             await emit_status("error", str(result["error"]))

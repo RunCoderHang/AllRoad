@@ -132,6 +132,31 @@ export default function UsageView({ onToast }: Props) {
           </div>
         </div>
 
+        {usage && usage.budget_status && usage.budget_status !== "unset" && (
+          <div className={`card budget-banner ${usage.budget_status}`}>
+            <div className="row" style={{ flexWrap: "wrap" }}>
+              <strong>
+                {usage.budget_status === "exceeded"
+                  ? "今日成本已超出预算"
+                  : usage.budget_status === "warning"
+                    ? "今日成本接近预算上限"
+                    : "今日预算充足"}
+              </strong>
+              <span className="hint">
+                今日已用 {fmtCost(usage.today_cost ?? 0)} / 预算 {fmtCost(usage.daily_cost_budget ?? 0)}
+              </span>
+              <span className="spacer" />
+              <a className="btn sm" href="/settings">调整预算</a>
+            </div>
+            <div className="budget-bar-wrap">
+              <div
+                className={`budget-bar ${usage.budget_status}`}
+                style={{ width: `${Math.min(100, ((usage.today_cost ?? 0) / Math.max(1e-9, usage.daily_cost_budget || 1)) * 100)}%` }}
+              />
+            </div>
+          </div>
+        )}
+
         <div className="stat-grid" style={{ marginBottom: 14 }}>
           <div className="stat">
             <div className="n">{usage?.requests ?? 0}</div>
@@ -180,6 +205,41 @@ export default function UsageView({ onToast }: Props) {
             <div className="trend-legend">
               <span><i className="dot prompt" />输入 tokens</span>
               <span><i className="dot completion" />输出 tokens</span>
+            </div>
+          </div>
+        )}
+
+        {usage && (usage.model_stats?.length ?? 0) > 0 && (
+          <div className="card">
+            <div className="card-head">
+              <div className="card-title">模型调用稳定性</div>
+              <span className="spacer" />
+              <span className="hint">
+                尝试 {usage.attempts_total ?? 0} 次 · 失败 {usage.failed_attempts ?? 0} 次 · 降级 {usage.fallback_requests ?? 0} 次
+              </span>
+            </div>
+            <p className="hint" style={{ marginTop: 0 }}>
+              统计候选模型每次尝试结果（含降级重试与失败尝试）；成功率不含用户主动取消。
+            </p>
+            <div className="usage-table-wrap">
+              <div className="usage-row usage-head" style={{ gridTemplateColumns: "1.8fr .8fr .8fr .8fr 1fr" }}>
+                <span>模型</span>
+                <span>尝试</span>
+                <span>失败</span>
+                <span>取消</span>
+                <span>成功率</span>
+              </div>
+              {usage.model_stats!.map((m) => (
+                <div key={m.model_key} className="usage-row" style={{ gridTemplateColumns: "1.8fr .8fr .8fr .8fr 1fr" }}>
+                  <span style={{ minWidth: 0, overflow: "hidden", textOverflow: "ellipsis" }} title={m.model_key}>
+                    {m.model_key}
+                  </span>
+                  <span>{m.attempts}</span>
+                  <span style={m.failures > 0 ? { color: "var(--danger)" } : undefined}>{m.failures}</span>
+                  <span>{m.canceled}</span>
+                  <span>{(m.success_rate * 100).toFixed(1)}%</span>
+                </div>
+              ))}
             </div>
           </div>
         )}

@@ -1,5 +1,6 @@
 import datetime
 import uuid
+from decimal import Decimal
 
 from fastapi import APIRouter, Depends, Request, Response, status
 from sqlalchemy import func, select, text, update
@@ -7,6 +8,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from ..config import get_settings
+from ..crypto import decrypt_secret, encrypt_secret
 from ..deps import get_current_user, get_db, set_rls_user
 from ..errors import ApiError
 from ..models import (
@@ -21,11 +23,15 @@ from ..models import (
 from ..redis_client import get_redis
 from ..schemas import (
     BootstrapRequest,
+    BudgetUpdateRequest,
     ChangePasswordRequest,
     LoginRequest,
     LogoutRequest,
     RefreshRequest,
     TokenPair,
+    TotpCodeRequest,
+    TotpDisableRequest,
+    TotpSetupOut,
     UserOut,
 )
 from ..security import (
@@ -36,6 +42,7 @@ from ..security import (
     hash_token,
     verify_password,
 )
+from ..totp import generate_secret, otpauth_uri, verify_totp
 
 router = APIRouter(prefix="/v1", tags=["Auth"])
 _settings = get_settings()
@@ -205,6 +212,13 @@ async def login(body: LoginRequest, response: Response, db: AsyncSession = Depen
     if user is None or user.status != "active" or not verify_password(user.password_hash, body.password):
         await _record_login_failure(body.username)
         raise ApiError("AUTH_INVALID_CREDENTIALS", 401, "用户名或密码错误")
+    if user.totp_enabled:
+        if not (body.totp_code or "").strip():
+            raise ApiError("TOTP_REQUIRED", 401, "请输入身份验证器中的 6 位动态码")
+        secret_plain = decrypt_secret(user.totp_secret_enc or "")
+        if not verify_totp(secret_plain, body.totp_code or ""):
+            await _record_login_failure(body.username)
+            raise ApiError("TOTP_INVALID", 401, "动态验证码不正确，请重试")
     await _clear_login_failures(body.username)
     tokens = await _issue_tokens(db, user, body.remember_me, body.device_name, body.platform)
     if body.token_mode == "cookie":
@@ -324,6 +338,69 @@ async def logout(
 
 @router.get("/me", response_model=UserOut)
 async def me(user: User = Depends(get_current_user)) -> User:
+    return user
+
+
+@router.post("/me/totp/setup", response_model=TotpSetupOut)
+async def totp_setup(
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> TotpSetupOut:
+    """生成待绑定的 TOTP 密钥（加密暂存），返回明文与 otpauth 链接供用户扫码/导入。"""
+    if user.totp_enabled:
+        raise ApiError("CONFLICT", 409, "二次验证已开启，请先关闭后再重新绑定")
+    secret_plain = generate_secret()
+    user.totp_secret_enc = encrypt_secret(secret_plain)
+    await db.commit()
+    return TotpSetupOut(
+        secret=secret_plain,
+        otpauth_uri=otpauth_uri(user.username, secret_plain),
+    )
+
+
+@router.post("/me/totp/enable", status_code=status.HTTP_204_NO_CONTENT)
+async def totp_enable(
+    body: TotpCodeRequest,
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> None:
+    """用验证器首次算出的动态码确认绑定。"""
+    if not user.totp_secret_enc:
+        raise ApiError("VALIDATION_ERROR", 400, "请先生成二次验证密钥")
+    secret_plain = decrypt_secret(user.totp_secret_enc)
+    if not verify_totp(secret_plain, body.code):
+        raise ApiError("VALIDATION_ERROR", 400, "验证码不正确，请确认手机时间已自动同步后重试")
+    user.totp_enabled = True
+    await db.commit()
+
+
+@router.post("/me/totp/disable", status_code=status.HTTP_204_NO_CONTENT)
+async def totp_disable(
+    body: TotpDisableRequest,
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> None:
+    """关闭二次验证：需同时校验当前密码与动态验证码。"""
+    if not verify_password(user.password_hash, body.password):
+        raise ApiError("VALIDATION_ERROR", 400, "当前密码错误")
+    secret_plain = decrypt_secret(user.totp_secret_enc or "") if user.totp_secret_enc else ""
+    if not user.totp_enabled or not verify_totp(secret_plain, body.code):
+        raise ApiError("VALIDATION_ERROR", 400, "动态验证码不正确")
+    user.totp_enabled = False
+    user.totp_secret_enc = None
+    await db.commit()
+
+
+@router.put("/me/budget", response_model=UserOut)
+async def update_budget(
+    body: BudgetUpdateRequest,
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> User:
+    """设置每日成本预算（元/天，null 表示不限制）；只提醒不阻断。"""
+    user.daily_cost_budget = Decimal(str(body.daily_cost_budget)) if body.daily_cost_budget is not None else None
+    await db.commit()
+    await db.refresh(user)
     return user
 
 

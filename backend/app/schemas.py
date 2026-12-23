@@ -49,6 +49,7 @@ class BootstrapRequest(BaseModel):
 class LoginRequest(BaseModel):
     username: str
     password: str
+    totp_code: str | None = None
     remember_me: bool = False
     device_name: str | None = None
     platform: Literal["web", "cli", "ios", "macos"] | None = None
@@ -92,7 +93,27 @@ class UserOut(BaseModel):
     id: uuid.UUID
     username: str
     status: str
+    daily_cost_budget: float | None = None
+    totp_enabled: bool = False
     created_at: datetime.datetime
+
+
+class BudgetUpdateRequest(BaseModel):
+    daily_cost_budget: float | None = Field(default=None, ge=0, le=100000)
+
+
+class TotpSetupOut(BaseModel):
+    secret: str
+    otpauth_uri: str
+
+
+class TotpCodeRequest(BaseModel):
+    code: str = Field(min_length=6, max_length=10)
+
+
+class TotpDisableRequest(BaseModel):
+    password: str
+    code: str = Field(min_length=6, max_length=10)
 
 
 class DeviceOut(BaseModel):
@@ -486,14 +507,44 @@ class UsageSummaryOut(BaseModel):
     cost: float
 
 
+class ModelAttemptStatOut(BaseModel):
+    model_key: str
+    attempts: int
+    failures: int
+    canceled: int
+    success_rate: float
+
+
 class UsageResponse(UsageSummaryOut):
     items: list[UsageSummaryOut] = Field(default_factory=list)
+    attempts_total: int = 0
+    failed_attempts: int = 0
+    canceled_attempts: int = 0
+    fallback_requests: int = 0
+    model_stats: list[ModelAttemptStatOut] = Field(default_factory=list)
+    daily_cost_budget: float | None = None
+    today_cost: float = 0.0
+    budget_status: Literal["unset", "ok", "warning", "exceeded"] = "unset"
 
 
 # ---------------- Tasks（长任务） ----------------
 
 
 _TASK_STATUS = Literal["queued", "running", "succeeded", "failed", "canceled"]
+
+
+class TaskCreateRequest(BaseModel):
+    prompt: str = Field(min_length=1, max_length=20000)
+    title: str | None = Field(default=None, max_length=80)
+    agent_id: uuid.UUID | None = None
+    model_id: uuid.UUID | None = None
+
+    @field_validator("prompt")
+    @classmethod
+    def _non_blank(cls, v: str) -> str:
+        if not v.strip():
+            raise ValueError("任务提示词不能为空")
+        return v
 
 
 class TaskOut(BaseModel):

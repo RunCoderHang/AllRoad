@@ -154,6 +154,7 @@ export default function ChatView({
           const metaModel = typeof m.metadata?.model === "string" ? (m.metadata.model as string) : null;
           const fallbackUsed = m.metadata?.fallback_used === true;
           const attempts = Array.isArray(m.metadata?.attempts) ? (m.metadata.attempts as string[]) : [];
+          const budgetStatus = m.metadata?.budget_status;
           return (
             <div key={m.id} className={`msg-row ${isUser ? "user" : "assistant"}`}>
               <div className="msg-avatar">{isUser ? "我" : "🤖"}</div>
@@ -168,6 +169,12 @@ export default function ChatView({
                     <span className="fallback-badge" title={attempts.length ? `尝试顺序：${attempts.join(" → ")}` : "已切换到备用模型"}>
                       已降级
                     </span>
+                  )}
+                  {budgetStatus === "exceeded" && (
+                    <span className="fallback-badge" title="今日模型成本已超过设置的每日预算">预算已超</span>
+                  )}
+                  {budgetStatus === "warning" && (
+                    <span className="fallback-badge" title="今日模型成本已达到预算的 80%">预算提醒</span>
                   )}
                   <button onClick={() => copy(m)} aria-label="复制消息内容">
                     {copiedId === m.id ? "已复制" : "复制"}

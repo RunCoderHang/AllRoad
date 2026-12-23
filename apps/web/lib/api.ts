@@ -1,6 +1,6 @@
 "use client";
 
-export type User = { id: string; username: string; status: string; created_at: string };
+export type User = { id: string; username: string; status: string; daily_cost_budget?: number | null; totp_enabled?: boolean; created_at: string };
 export type TokenPair = { access_token: string; refresh_token: string | null; token_type: string; expires_in: number };
 export type Conversation = {
   id: string;
@@ -132,7 +132,25 @@ export type UsageSummary = {
   completion_tokens: number;
   cost: number;
 };
-export type UsageResponse = UsageSummary & { items: UsageSummary[] };
+export type ModelAttemptStat = {
+  model_key: string;
+  attempts: number;
+  failures: number;
+  canceled: number;
+  success_rate: number;
+};
+export type BudgetStatus = "unset" | "ok" | "warning" | "exceeded";
+export type UsageResponse = UsageSummary & {
+  items: UsageSummary[];
+  attempts_total?: number;
+  failed_attempts?: number;
+  canceled_attempts?: number;
+  fallback_requests?: number;
+  model_stats?: ModelAttemptStat[];
+  daily_cost_budget?: number | null;
+  today_cost?: number;
+  budget_status?: BudgetStatus;
+};
 export type Task = {
   id: string;
   conversation_id: string | null;
@@ -430,13 +448,14 @@ export const endpoints = {
       auth: false,
       credentials: tokenModeForLogin() === "cookie" ? "include" : "same-origin",
     }),
-  login: (username: string, password: string, remember_me: boolean) =>
+  login: (username: string, password: string, remember_me: boolean, totp_code?: string) =>
     api<TokenPair>("/v1/auth/login", {
       method: "POST",
       body: {
         username,
         password,
         remember_me,
+        ...(totp_code ? { totp_code } : {}),
         token_mode: tokenModeForLogin(),
         device_name: webDeviceName(),
         platform: "web",
@@ -446,6 +465,12 @@ export const endpoints = {
     }),
   logout: () => logoutSession(),
   me: () => api<User>("/v1/me"),
+  totpSetup: () => api<{ secret: string; otpauth_uri: string }>("/v1/me/totp/setup", { method: "POST", body: {} }),
+  totpEnable: (code: string) => api<void>("/v1/me/totp/enable", { method: "POST", body: { code } }),
+  totpDisable: (password: string, code: string) =>
+    api<void>("/v1/me/totp/disable", { method: "POST", body: { password, code } }),
+  updateBudget: (daily_cost_budget: number | null) =>
+    api<User>("/v1/me/budget", { method: "PUT", body: { daily_cost_budget } }),
   changePassword: (current_password: string, new_password: string) =>
     api<void>("/v1/me/password", { method: "PUT", body: { current_password, new_password } }),
 
@@ -550,6 +575,8 @@ export const endpoints = {
     return api<UsageResponse>(`/v1/usage${suffix}`);
   },
 
+  createTask: (body: { prompt: string; title?: string; agent_id?: string | null; model_id?: string | null }) =>
+    api<Task>("/v1/tasks", { method: "POST", body }),
   tasks: async (params?: { cursor?: string | null; limit?: number; status?: string }) => {
     const qs = new URLSearchParams();
     if (params?.limit) qs.set("limit", String(params.limit));

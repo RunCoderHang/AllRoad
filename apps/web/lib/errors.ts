@@ -25,6 +25,8 @@ const PREFER_SERVER_MESSAGE = new Set([
   "VALIDATION_ERROR",
   "CONFLICT_IDEMPOTENCY",
   "CANCEL_NOT_ALLOWED",
+  "TOTP_REQUIRED",
+  "TOTP_INVALID",
 ]);
 
 function requestIdOf(err: ApiError): string | null {

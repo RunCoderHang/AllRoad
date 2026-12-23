@@ -5,7 +5,7 @@ import { endpoints, type Task } from "@/lib/api";
 import { errorMessage } from "@/lib/errors";
 import ConfirmDialog from "./ConfirmDialog";
 
-type Props = { onToast: (text: string, error?: boolean) => void };
+type Props = { onToast: (text: string, error?: boolean) => void; onOpenConversation?: (id: string) => void };
 
 const STATUSES: { value: string; label: string; cls: string }[] = [
   { value: "", label: "全部状态", cls: "" },
@@ -26,7 +26,7 @@ function fmtTime(s: string): string {
   return d.toLocaleString();
 }
 
-export default function TasksView({ onToast }: Props) {
+export default function TasksView({ onToast, onOpenConversation }: Props) {
   const [tasks, setTasks] = useState<Task[]>([]);
   const [nextCursor, setNextCursor] = useState<string | null>(null);
   const [statusFilter, setStatusFilter] = useState("");
@@ -34,9 +34,12 @@ export default function TasksView({ onToast }: Props) {
   const [loadingMore, setLoadingMore] = useState(false);
   const [busy, setBusy] = useState(false);
   const [cancelTarget, setCancelTarget] = useState<Task | null>(null);
+  const [prompt, setPrompt] = useState("");
+  const [taskTitle, setTaskTitle] = useState("");
+  const [creating, setCreating] = useState(false);
 
-  const reload = useCallback(async () => {
-    setLoading(true);
+  const reload = useCallback(async (silent = false) => {
+    if (!silent) setLoading(true);
     try {
       const res = await endpoints.tasks({ status: statusFilter || undefined, limit: 20 });
       setTasks(res.items);
@@ -51,6 +54,36 @@ export default function TasksView({ onToast }: Props) {
   useEffect(() => {
     void reload();
   }, [reload]);
+
+  // 有排队/运行中的任务时轮询进度
+  const hasActive = tasks.some((t) => t.status === "queued" || t.status === "running");
+  useEffect(() => {
+    if (!hasActive) return;
+    const timer = setInterval(() => void reload(true), 3000);
+    return () => clearInterval(timer);
+  }, [hasActive, reload]);
+
+  const create = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const content = prompt.trim();
+    if (!content) return;
+    setCreating(true);
+    try {
+      await endpoints.createTask({
+        prompt: content,
+        title: taskTitle.trim() || undefined,
+      });
+      setPrompt("");
+      setTaskTitle("");
+      setStatusFilter("");
+      await reload(true);
+      onToast("任务已创建，正在后台执行");
+    } catch (e) {
+      onToast(errorMessage(e, "创建任务失败"), true);
+    } finally {
+      setCreating(false);
+    }
+  };
 
   const loadMore = async () => {
     if (!nextCursor || loadingMore) return;
@@ -102,17 +135,46 @@ export default function TasksView({ onToast }: Props) {
               </option>
             ))}
           </select>
-          <button className="btn sm" onClick={() => void reload()} disabled={loading}>
+          <button className="btn sm" onClick={() => void reload(false)} disabled={loading}>
             刷新
           </button>
         </div>
         <p className="view-desc">
-          长任务（后台处理、工具执行等）的状态与进度；排队中 / 运行中的任务可取消，任务进度会实时更新。
+          提交提示词在后台独立会话中执行；运行中的任务可取消，完成后可直接查看完整回复。
         </p>
+
+        <form className="card" onSubmit={create}>
+          <div className="card-head"><div className="card-title">新建任务</div></div>
+          <div className="field">
+            <label htmlFor="task-prompt">任务提示词</label>
+            <textarea
+              id="task-prompt"
+              className="textarea"
+              rows={3}
+              placeholder="例如：帮我整理一份本周工作复盘大纲，500 字以内"
+              value={prompt}
+              onChange={(e) => setPrompt(e.target.value)}
+            />
+          </div>
+          <div className="row" style={{ flexWrap: "wrap" }}>
+            <input
+              className="input"
+              style={{ maxWidth: 260 }}
+              placeholder="任务名称（可选）"
+              aria-label="任务名称"
+              value={taskTitle}
+              onChange={(e) => setTaskTitle(e.target.value)}
+            />
+            <span className="spacer" />
+            <button className="btn primary" type="submit" disabled={creating || !prompt.trim()}>
+              {creating ? "创建中…" : "创建任务"}
+            </button>
+          </div>
+        </form>
 
         {loading && <div className="hint">加载中…</div>}
         {!loading && tasks.length === 0 && (
-          <div className="placeholder">暂无任务记录，任务功能即将上线。</div>
+          <div className="placeholder">暂无任务记录。在上方输入提示词创建一个后台任务。</div>
         )}
 
         {tasks.map((t) => {
@@ -144,9 +206,31 @@ export default function TasksView({ onToast }: Props) {
               <div className="hint">
                 创建：{fmtTime(t.created_at)} · 更新：{fmtTime(t.updated_at)}
               </div>
-              {t.result && (
-                <div className="hint" style={{ marginTop: 6, wordBreak: "break-all" }}>
-                  结果：{JSON.stringify(t.result).slice(0, 200)}
+              {t.result?.prompt != null && (
+                <div className="hint" style={{ marginTop: 6 }}>
+                  提示词：{String(t.result.prompt)}
+                </div>
+              )}
+              {t.result?.preview != null && (
+                <div className="hint" style={{ marginTop: 6, wordBreak: "break-word" }}>
+                  回复摘要：{String(t.result.preview)}
+                </div>
+              )}
+              {t.result?.error != null && (
+                <div className="error-text" style={{ marginTop: 6 }}>{String(t.result.error)}</div>
+              )}
+              {t.result?.note != null && (
+                <div className="hint" style={{ marginTop: 6 }}>{String(t.result.note)}</div>
+              )}
+              {t.conversation_id && (
+                <div className="row" style={{ marginTop: 10 }}>
+                  <button
+                    className="btn sm"
+                    onClick={() => onOpenConversation?.(t.conversation_id!)}
+                    disabled={!onOpenConversation}
+                  >
+                    打开完整会话 →
+                  </button>
                 </div>
               )}
             </div>

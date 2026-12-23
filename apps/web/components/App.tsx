@@ -717,7 +717,9 @@ export default function App() {
         {view === "skills" && <SkillsView onToast={showToast} />}
         {view === "models" && <ModelsView onToast={showToast} />}
         {view === "usage" && <UsageView onToast={showToast} />}
-        {view === "tasks" && <TasksView onToast={showToast} />}
+        {view === "tasks" && (
+          <TasksView onToast={showToast} onOpenConversation={(id) => void selectConversation(id)} />
+        )}
         {view === "devices" && <DevicesView onToast={showToast} />}
         {view === "settings" && (
           <SettingsView

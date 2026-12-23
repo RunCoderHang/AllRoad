@@ -2,7 +2,6 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
-  ApiError,
   clearTokens,
   endpoints,
   hasSessionHint,
@@ -12,10 +11,12 @@ import {
   type Message,
   type User,
 } from "@/lib/api";
+import { errorMessage } from "@/lib/errors";
 import { StreamClient, type ConnStatus, type StreamEvent } from "@/lib/ws";
 import AgentsView from "./AgentsView";
 import AuthScreen from "./AuthScreen";
 import ChatView from "./ChatView";
+import ConfirmDialog from "./ConfirmDialog";
 import DevicesView from "./DevicesView";
 import ModelsView from "./ModelsView";
 import Placeholder from "./Placeholder";
@@ -29,6 +30,52 @@ import UsageView from "./UsageView";
 type Streaming = { messageId: string; content: string } | null;
 type AgentStatus = { status: string; detail?: string } | null;
 type Toast = { text: string; error?: boolean } | null;
+
+const ROUTE_VIEWS: View[] = [
+  "agents",
+  "skills",
+  "knowledge",
+  "models",
+  "usage",
+  "tasks",
+  "devices",
+  "settings",
+];
+
+const VIEW_TITLES: Record<View, string> = {
+  chat: "对话",
+  agents: "智能体",
+  skills: "技能",
+  knowledge: "知识库",
+  models: "模型",
+  usage: "用量与成本",
+  tasks: "任务",
+  devices: "设备与同步",
+  settings: "个人设置",
+};
+
+function parseLocation(pathname: string): { view: View; conversationId: string | null } {
+  const parts = pathname.split("/").filter(Boolean);
+  if (parts.length === 0) return { view: "chat", conversationId: null };
+  if (parts[0] === "chat") return { view: "chat", conversationId: parts[1] || null };
+  if (ROUTE_VIEWS.includes(parts[0] as View)) return { view: parts[0] as View, conversationId: null };
+  return { view: "chat", conversationId: null };
+}
+
+function pathFor(view: View, conversationId?: string | null): string {
+  if (view === "chat") return conversationId ? `/chat/${conversationId}` : "/chat";
+  return `/${view}`;
+}
+
+function pushPath(path: string): void {
+  if (typeof window === "undefined") return;
+  if (window.location.pathname !== path) window.history.pushState({}, "", path);
+}
+
+function replacePath(path: string): void {
+  if (typeof window === "undefined") return;
+  if (window.location.pathname !== path) window.history.replaceState({}, "", path);
+}
 
 export default function App() {
   const [phase, setPhase] = useState<"loading" | "auth" | "app">("loading");
@@ -60,6 +107,8 @@ export default function App() {
   const clientRef = useRef<StreamClient | null>(null);
   const activeIdRef = useRef<string | null>(null);
   const wsStatusRef = useRef<ConnStatus>("offline");
+  const pendingRouteRef = useRef<{ view: View; conversationId: string | null } | null>(null);
+  const routeReadyRef = useRef(false);
   useEffect(() => {
     activeIdRef.current = activeId;
   }, [activeId]);
@@ -105,9 +154,22 @@ export default function App() {
   const logout = useCallback(() => {
     void (async () => {
       await endpoints.logout();
+      replacePath("/chat");
       resetSession();
     })();
   }, [resetSession]);
+
+  // ---------- 路由：挂载时解析当前地址 ----------
+  useEffect(() => {
+    if (routeReadyRef.current) return;
+    routeReadyRef.current = true;
+    const route = parseLocation(window.location.pathname);
+    if (route.view === "chat" && !route.conversationId) {
+      replacePath("/chat");
+    }
+    if (route.view !== "chat") setView(route.view);
+    if (route.conversationId) pendingRouteRef.current = route;
+  }, []);
 
   // ---------- boot: 已有会话线索（token 或 Cookie 模式）则尝试恢复登录 ----------
   useEffect(() => {
@@ -145,7 +207,7 @@ export default function App() {
         });
         setConvCursor(res.next_cursor);
       } catch (e) {
-        showToast(e instanceof ApiError ? e.message : "加载会话失败", true);
+        showToast(errorMessage(e, "加载会话失败"), true);
       }
     },
     [showToast],
@@ -249,10 +311,11 @@ export default function App() {
 
   // ---------- 会话操作 ----------
   const selectConversation = useCallback(
-    async (id: string) => {
+    async (id: string, push = true) => {
       setActiveId(id);
       activeIdRef.current = id;
       setView("chat");
+      if (push) pushPath(`/chat/${id}`);
       setDraftAgentId(null);
       setDraftModelId(null);
       setStreaming(null);
@@ -263,7 +326,7 @@ export default function App() {
         const list = await endpoints.messages(id);
         if (activeIdRef.current === id) setMessages(list);
       } catch (e) {
-        showToast(e instanceof ApiError ? e.message : "加载消息失败", true);
+        showToast(errorMessage(e, "加载消息失败"), true);
       } finally {
         setLoadingMessages(false);
       }
@@ -280,6 +343,7 @@ export default function App() {
     setDraftAgentId(null);
     setDraftModelId(null);
     setView("chat");
+    pushPath("/chat");
     setSidebarOpen(false);
   }, []);
 
@@ -309,6 +373,7 @@ export default function App() {
           setMessages([]);
           setDraftAgentId(null);
           setDraftModelId(null);
+          pushPath(`/chat/${c.id}`);
         }
         if (wsStatusRef.current === "connected") setAgentStatus({ status: "thinking" });
         const msg = await endpoints.sendMessage(convId, text);
@@ -322,7 +387,7 @@ export default function App() {
         }
       } catch (e) {
         setAgentStatus(null);
-        showToast(e instanceof ApiError ? e.message : "发送失败", true);
+        showToast(errorMessage(e, "发送失败"), true);
       }
     },
     [showToast, refreshMessages, draftAgentId, draftModelId],
@@ -343,7 +408,7 @@ export default function App() {
           }, 2500);
         }
       } catch (e) {
-        showToast(e instanceof ApiError ? e.message : "重新生成失败", true);
+        showToast(errorMessage(e, "重新生成失败"), true);
         void refreshMessages(convId);
       }
     },
@@ -361,7 +426,7 @@ export default function App() {
         const updated = await endpoints.patchConversation(convId, { model_id: modelId });
         setConversations((prev) => prev.map((c) => (c.id === updated.id ? updated : c)));
       } catch (e) {
-        showToast(e instanceof ApiError ? e.message : "切换模型失败", true);
+        showToast(errorMessage(e, "切换模型失败"), true);
       }
     },
     [showToast],
@@ -378,7 +443,7 @@ export default function App() {
         const updated = await endpoints.patchConversation(convId, { agent_id: agentId });
         setConversations((prev) => prev.map((c) => (c.id === updated.id ? updated : c)));
       } catch (e) {
-        showToast(e instanceof ApiError ? e.message : "切换智能体失败", true);
+        showToast(errorMessage(e, "切换智能体失败"), true);
       }
     },
     [showToast],
@@ -393,6 +458,7 @@ export default function App() {
     setDraftAgentId(agentId);
     setDraftModelId(null);
     setView("chat");
+    pushPath("/chat");
   }, []);
 
   const stopGeneration = useCallback(async () => {
@@ -401,7 +467,7 @@ export default function App() {
     try {
       await endpoints.stopConversation(convId);
     } catch (e) {
-      showToast(e instanceof ApiError ? e.message : "停止生成失败", true);
+      showToast(errorMessage(e, "停止生成失败"), true);
     }
   }, [showToast]);
 
@@ -417,11 +483,12 @@ export default function App() {
         setMessages([]);
         setStreaming(null);
         setAgentStatus(null);
+        pushPath("/chat");
       }
       setDeleteTarget(null);
       showToast("会话已删除");
     } catch (e) {
-      showToast(e instanceof ApiError ? e.message : "删除会话失败", true);
+      showToast(errorMessage(e, "删除会话失败"), true);
     }
   }, [deleteTarget, showToast]);
 
@@ -444,9 +511,69 @@ export default function App() {
       setRenameTarget(null);
       showToast("已重命名");
     } catch (e) {
-      showToast(e instanceof ApiError ? e.message : "重命名失败", true);
+      showToast(errorMessage(e, "重命名失败"), true);
     }
   }, [renameTarget, renameText, showToast]);
+
+  // ---------- 登录后应用深链路由 ----------
+  useEffect(() => {
+    if (!user || phase !== "app") return;
+    const route = pendingRouteRef.current || parseLocation(window.location.pathname);
+    pendingRouteRef.current = null;
+    if (route.view === "chat") {
+      if (route.conversationId) {
+        void selectConversation(route.conversationId, false);
+      } else {
+        setView("chat");
+      }
+    } else {
+      setView(route.view);
+    }
+  }, [user, phase, selectConversation]);
+
+  // ---------- 浏览器前进/后退 ----------
+  useEffect(() => {
+    const onPop = () => {
+      const route = parseLocation(window.location.pathname);
+      if (route.view === "chat") {
+        if (route.conversationId) {
+          if (activeIdRef.current !== route.conversationId) {
+            void selectConversation(route.conversationId, false);
+          }
+        } else {
+          setActiveId(null);
+          activeIdRef.current = null;
+          setMessages([]);
+          setStreaming(null);
+          setAgentStatus(null);
+          setDraftAgentId(null);
+          setDraftModelId(null);
+          setView("chat");
+        }
+      } else {
+        setView(route.view);
+      }
+    };
+    window.addEventListener("popstate", onPop);
+    return () => window.removeEventListener("popstate", onPop);
+  }, [selectConversation]);
+
+  const navigateView = useCallback((v: View) => {
+    setView(v);
+    pushPath(pathFor(v, v === "chat" ? activeIdRef.current : null));
+  }, []);
+
+  // ---------- 文档标题 ----------
+  useEffect(() => {
+    const base = "AllRoad · 全域通途";
+    if (typeof document === "undefined") return;
+    if (view === "chat") {
+      const conv = conversations.find((c) => c.id === activeId);
+      document.title = conv ? `${conv.title || "新会话"} · AllRoad` : base;
+    } else {
+      document.title = `${VIEW_TITLES[view]} · AllRoad`;
+    }
+  }, [view, activeId, conversations]);
 
   // ---------- ⌘K 快速搜索 ----------
   useEffect(() => {
@@ -485,7 +612,7 @@ export default function App() {
       <Sidebar
         user={user}
         view={view}
-        onView={(v) => setView(v)}
+        onView={navigateView}
         conversations={conversations}
         activeId={activeId}
         onSelect={(id) => void selectConversation(id)}
@@ -495,7 +622,7 @@ export default function App() {
         onLoadMore={() => void loadMoreConversations()}
         hasMore={Boolean(convCursor)}
         loadingMore={loadingMore}
-        onSearch={() => setSearchOpen(true)}
+        onSearch={() => { setSidebarOpen(false); setSearchOpen(true); }}
         onLogout={logout}
         wsStatus={wsStatus}
         open={sidebarOpen}
@@ -530,6 +657,7 @@ export default function App() {
             onRegenerate={(id) => void regenerate(id)}
             onRenameClick={() => openRename(activeConversation)}
             loading={loadingMessages}
+            onToast={showToast}
           />
         )}
         {view === "agents" && (
@@ -557,7 +685,7 @@ export default function App() {
         onClose={() => setSearchOpen(false)}
         conversations={conversations}
         onPickConversation={(id) => void selectConversation(id)}
-        onPickView={(v) => setView(v)}
+        onPickView={navigateView}
         onNew={newConversation}
       />
 
@@ -588,28 +716,15 @@ export default function App() {
         </div>
       )}
 
-      {deleteTarget && (
-        <div className="modal-mask" onMouseDown={(e) => e.target === e.currentTarget && setDeleteTarget(null)}>
-          <div className="modal" style={{ maxWidth: 420 }}>
-            <div className="modal-head">
-              <div className="card-title">删除会话</div>
-            </div>
-            <div className="modal-body">
-              <div style={{ fontSize: 14 }}>
-                确定删除会话「{deleteTarget.title || "新会话"}」？该会话的全部消息将被一并删除，且不可恢复。
-              </div>
-            </div>
-            <div className="modal-foot">
-              <button className="btn" onClick={() => setDeleteTarget(null)}>
-                取消
-              </button>
-              <button className="btn danger" onClick={() => void confirmDeleteConversation()}>
-                删除
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
+      <ConfirmDialog
+        open={Boolean(deleteTarget)}
+        title="删除会话"
+        message={`确定删除会话「${deleteTarget?.title || "新会话"}」？该会话的全部消息将被一并删除，且不可恢复。`}
+        confirmText="删除"
+        danger
+        onConfirm={() => void confirmDeleteConversation()}
+        onCancel={() => setDeleteTarget(null)}
+      />
 
       {toast && <div className={`toast ${toast.error ? "error" : ""}`}>{toast.text}</div>}
     </div>

@@ -61,6 +61,20 @@ async def is_generating(conversation_id: uuid.UUID) -> bool:
         return False
 
 
+async def _watch_cancel(
+    cancel_event: asyncio.Event, should_cancel: Callable[[], Awaitable[bool]]
+) -> None:
+    """后台轮询取消标记，设置事件通知生成循环；不打断上游流式读取。"""
+    while not cancel_event.is_set():
+        try:
+            if await should_cancel():
+                cancel_event.set()
+                return
+        except Exception:  # noqa: BLE001
+            return
+        await asyncio.sleep(0.3)
+
+
 async def _generate_node(state: AgentState, config: RunnableConfig) -> dict[str, Any]:
     cfg = config["configurable"]
     messages: list[dict[str, str]] = cfg["messages"]
@@ -86,17 +100,30 @@ async def _generate_node(state: AgentState, config: RunnableConfig) -> dict[str,
         model_key: str = candidate["model"]
         usage = {"prompt_tokens": 0, "completion_tokens": 0}
         canceled = False
+        cancel_event = asyncio.Event()
+
         try:
             agen = provider.stream_chat(messages, model=model_key, temperature=temperature).__aiter__()
+            watcher = asyncio.create_task(_watch_cancel(cancel_event, should_cancel))
             try:
                 while True:
-                    if await should_cancel():
+                    if cancel_event.is_set():
                         canceled = True
                         break
+                    next_task = asyncio.ensure_future(agen.__anext__())
+                    wait_task = asyncio.ensure_future(cancel_event.wait())
+                    await asyncio.wait({next_task, wait_task}, return_when=asyncio.FIRST_COMPLETED)
+                    if cancel_event.is_set():
+                        next_task.cancel()
+                        try:
+                            await next_task
+                        except (asyncio.CancelledError, Exception):  # noqa: BLE001
+                            pass
+                        canceled = True
+                        break
+                    wait_task.cancel()
                     try:
-                        chunk = await asyncio.wait_for(agen.__anext__(), timeout=0.5)
-                    except TimeoutError:
-                        continue
+                        chunk = next_task.result()
                     except StopAsyncIteration:
                         break
                     if chunk.delta:
@@ -107,15 +134,21 @@ async def _generate_node(state: AgentState, config: RunnableConfig) -> dict[str,
                         usage["prompt_tokens"] = int(chunk.prompt_tokens)
                     if chunk.completion_tokens is not None:
                         usage["completion_tokens"] = int(chunk.completion_tokens)
-                    if await should_cancel():
+                    if cancel_event.is_set() or await should_cancel():
                         canceled = True
                         break
             finally:
+                cancel_event.set()
+                watcher.cancel()
+                try:
+                    await watcher
+                except asyncio.CancelledError:
+                    pass
                 aclose = getattr(agen, "aclose", None)
                 if aclose is not None:
                     try:
                         await aclose()
-                    except Exception:  # noqa: BLE001
+                    except (asyncio.CancelledError, Exception):  # noqa: BLE001
                         pass
         except ProviderError as exc:
             last_error = exc.code or "MODEL_NOT_AVAILABLE"

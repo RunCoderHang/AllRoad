@@ -1,7 +1,9 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { ApiError, endpoints, type Model, type ModelBinding, type Provider, type TestResult } from "@/lib/api";
+import { endpoints, type Model, type ModelBinding, type Provider, type TestResult } from "@/lib/api";
+import { errorMessage } from "@/lib/errors";
+import ConfirmDialog from "./ConfirmDialog";
 
 const CAPS = ["chat", "embedding", "vision", "tool_calling", "long_context"];
 const PROVIDER_TYPES = ["openai_compatible", "openai", "anthropic", "ollama", "huawei_maas"];
@@ -31,6 +33,14 @@ export default function ModelsView({ onToast }: Props) {
   // 绑定编辑
   const [mainModel, setMainModel] = useState("");
   const [fallbackIds, setFallbackIds] = useState<string[]>([]);
+  const [keyTarget, setKeyTarget] = useState<Provider | null>(null);
+  const [keyInput, setKeyInput] = useState("");
+  const [priceTarget, setPriceTarget] = useState<Model | null>(null);
+  const [priceInInput, setPriceInInput] = useState("");
+  const [priceOutInput, setPriceOutInput] = useState("");
+  const [confirmTarget, setConfirmTarget] = useState<
+    { kind: "provider" | "model"; id: string; title: string; message: string } | null
+  >(null);
 
   const reload = useCallback(async () => {
     const [ps, ms, bs] = await Promise.all([endpoints.providers(), endpoints.models(), endpoints.bindings()]);
@@ -46,7 +56,7 @@ export default function ModelsView({ onToast }: Props) {
   useEffect(() => {
     setLoading(true);
     reload()
-      .catch((e: unknown) => onToast(e instanceof ApiError ? e.message : "加载模型配置失败", true))
+      .catch((e: unknown) => onToast(errorMessage(e, "加载模型配置失败"), true))
       .finally(() => setLoading(false));
   }, [reload, onToast]);
 
@@ -55,7 +65,7 @@ export default function ModelsView({ onToast }: Props) {
     try {
       await fn();
     } catch (e) {
-      onToast(e instanceof ApiError ? e.message : "操作失败", true);
+      onToast(errorMessage(e, "操作失败"), true);
     } finally {
       setBusy(false);
     }
@@ -98,21 +108,46 @@ export default function ModelsView({ onToast }: Props) {
     });
 
   const changeKey = (p: Provider) => {
-    const key = window.prompt("输入新的 API Key（留空取消）");
-    if (!key) return;
-    void guard(async () => {
-      await endpoints.patchProvider(p.id, { credentials: key });
+    setKeyTarget(p);
+    setKeyInput("");
+  };
+
+  const saveKey = () =>
+    guard(async () => {
+      if (!keyTarget) return;
+      const key = keyInput.trim();
+      if (!key) {
+        onToast("请输入新的 API Key", true);
+        return;
+      }
+      await endpoints.patchProvider(keyTarget.id, { credentials: key });
+      setKeyTarget(null);
       await reload();
       onToast("密钥已更新");
     });
-  };
 
   const removeProvider = (p: Provider) => {
-    if (!window.confirm(`删除供应商「${p.label || p.id.slice(0, 8)}」？其下模型与绑定会一并删除。`)) return;
+    setConfirmTarget({
+      kind: "provider",
+      id: p.id,
+      title: "删除供应商",
+      message: `删除供应商「${p.label || p.id.slice(0, 8)}」？其下模型与绑定会一并删除。`,
+    });
+  };
+
+  const confirmRemove = () => {
+    const target = confirmTarget;
+    if (!target) return;
     void guard(async () => {
-      await endpoints.deleteProvider(p.id);
+      if (target.kind === "provider") {
+        await endpoints.deleteProvider(target.id);
+        onToast("供应商已删除");
+      } else {
+        await endpoints.deleteModel(target.id);
+        onToast("模型已删除");
+      }
+      setConfirmTarget(null);
       await reload();
-      onToast("供应商已删除");
     });
   };
 
@@ -152,30 +187,33 @@ export default function ModelsView({ onToast }: Props) {
     });
 
   const editPrice = (m: Model) => {
-    const pin = window.prompt("输入单价（元 / 百万 tokens，留空表示不设置）", m.price_in != null ? String(m.price_in) : "");
-    if (pin === null) return;
-    const pout = window.prompt("输出单价（元 / 百万 tokens，留空表示不设置）", m.price_out != null ? String(m.price_out) : "");
-    if (pout === null) return;
-    const parse = (v: string) => (v.trim() === "" ? null : Number(v));
-    const pi = parse(pin);
-    const po = parse(pout);
-    if ((pi !== null && (Number.isNaN(pi) || pi < 0)) || (po !== null && (Number.isNaN(po) || po < 0))) {
-      onToast("单价必须是非负数字", true);
-      return;
-    }
-    void guard(async () => {
-      await endpoints.patchModel(m.id, { price_in: pi, price_out: po });
+    setPriceTarget(m);
+    setPriceInInput(m.price_in != null ? String(m.price_in) : "");
+    setPriceOutInput(m.price_out != null ? String(m.price_out) : "");
+  };
+
+  const savePrice = () =>
+    guard(async () => {
+      if (!priceTarget) return;
+      const parse = (v: string) => (v.trim() === "" ? null : Number(v));
+      const pi = parse(priceInInput);
+      const po = parse(priceOutInput);
+      if ((pi !== null && (Number.isNaN(pi) || pi < 0)) || (po !== null && (Number.isNaN(po) || po < 0))) {
+        onToast("单价必须是非负数字", true);
+        return;
+      }
+      await endpoints.patchModel(priceTarget.id, { price_in: pi, price_out: po });
+      setPriceTarget(null);
       await reload();
       onToast("单价已更新");
     });
-  };
 
   const removeModel = (m: Model) => {
-    if (!window.confirm(`删除模型「${modelLabel(m)}」？`)) return;
-    void guard(async () => {
-      await endpoints.deleteModel(m.id);
-      await reload();
-      onToast("模型已删除");
+    setConfirmTarget({
+      kind: "model",
+      id: m.id,
+      title: "删除模型",
+      message: `删除模型「${modelLabel(m)}」？`,
     });
   };
 
@@ -384,6 +422,87 @@ export default function ModelsView({ onToast }: Props) {
           <button className="btn primary" onClick={() => void addModel()} disabled={busy}>＋ 注册模型</button>
         </div>
       </div>
+
+      {keyTarget && (
+        <div className="modal-mask" onMouseDown={(e) => e.target === e.currentTarget && setKeyTarget(null)}>
+          <div className="modal" style={{ maxWidth: 420 }} role="dialog" aria-modal="true" aria-label="更新 API Key">
+            <div className="modal-head">
+              <div className="card-title">更新 API Key · {keyTarget.label || keyTarget.id.slice(0, 8)}</div>
+            </div>
+            <div className="modal-body">
+              <div className="field">
+                <label>新的 API Key（加密存储，不回显）</label>
+                <input
+                  className="input"
+                  type="password"
+                  value={keyInput}
+                  autoFocus
+                  autoComplete="off"
+                  onChange={(e) => setKeyInput(e.target.value)}
+                  placeholder="sk-..."
+                />
+              </div>
+            </div>
+            <div className="modal-foot">
+              <button className="btn" onClick={() => setKeyTarget(null)} disabled={busy}>取消</button>
+              <button className="btn primary" onClick={() => void saveKey()} disabled={busy}>保存</button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {priceTarget && (
+        <div className="modal-mask" onMouseDown={(e) => e.target === e.currentTarget && setPriceTarget(null)}>
+          <div className="modal" style={{ maxWidth: 460 }} role="dialog" aria-modal="true" aria-label="设置单价">
+            <div className="modal-head">
+              <div className="card-title">设置单价 · {modelLabel(priceTarget)}</div>
+            </div>
+            <div className="modal-body">
+              <div className="hint" style={{ marginBottom: 12 }}>单位为元 / 百万 tokens，留空表示不设置（用量成本按 0 估算）。</div>
+              <div className="grid2">
+                <div className="field">
+                  <label>输入单价</label>
+                  <input
+                    className="input"
+                    type="number"
+                    min="0"
+                    step="0.01"
+                    value={priceInInput}
+                    autoFocus
+                    onChange={(e) => setPriceInInput(e.target.value)}
+                  />
+                </div>
+                <div className="field">
+                  <label>输出单价</label>
+                  <input
+                    className="input"
+                    type="number"
+                    min="0"
+                    step="0.01"
+                    value={priceOutInput}
+                    onChange={(e) => setPriceOutInput(e.target.value)}
+                  />
+                </div>
+              </div>
+            </div>
+            <div className="modal-foot">
+              <button className="btn" onClick={() => setPriceTarget(null)} disabled={busy}>取消</button>
+              <button className="btn primary" onClick={() => void savePrice()} disabled={busy}>保存</button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      <ConfirmDialog
+        open={Boolean(confirmTarget)}
+        title={confirmTarget?.title || ""}
+        message={confirmTarget?.message || ""}
+        confirmText="删除"
+        danger
+        busy={busy}
+        onConfirm={confirmRemove}
+        onCancel={() => setConfirmTarget(null)}
+      />
     </div>
   );
 }

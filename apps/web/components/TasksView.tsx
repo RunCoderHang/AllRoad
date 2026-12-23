@@ -1,7 +1,9 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
-import { ApiError, endpoints, type Task } from "@/lib/api";
+import { endpoints, type Task } from "@/lib/api";
+import { errorMessage } from "@/lib/errors";
+import ConfirmDialog from "./ConfirmDialog";
 
 type Props = { onToast: (text: string, error?: boolean) => void };
 
@@ -31,6 +33,7 @@ export default function TasksView({ onToast }: Props) {
   const [loading, setLoading] = useState(true);
   const [loadingMore, setLoadingMore] = useState(false);
   const [busy, setBusy] = useState(false);
+  const [cancelTarget, setCancelTarget] = useState<Task | null>(null);
 
   const reload = useCallback(async () => {
     setLoading(true);
@@ -39,7 +42,7 @@ export default function TasksView({ onToast }: Props) {
       setTasks(res.items);
       setNextCursor(res.nextCursor);
     } catch (e) {
-      onToast(e instanceof ApiError ? e.message : "加载任务失败", true);
+      onToast(errorMessage(e, "加载任务失败"), true);
     } finally {
       setLoading(false);
     }
@@ -60,21 +63,21 @@ export default function TasksView({ onToast }: Props) {
       });
       setNextCursor(res.nextCursor);
     } catch (e) {
-      onToast(e instanceof ApiError ? e.message : "加载更多失败", true);
+      onToast(errorMessage(e, "加载更多失败"), true);
     } finally {
       setLoadingMore(false);
     }
   };
 
   const cancel = async (t: Task) => {
-    if (!window.confirm("确定取消该任务？")) return;
     setBusy(true);
     try {
       const updated = await endpoints.cancelTask(t.id);
       setTasks((prev) => prev.map((x) => (x.id === updated.id ? updated : x)));
+      setCancelTarget(null);
       onToast("任务已取消");
     } catch (e) {
-      onToast(e instanceof ApiError ? e.message : "取消任务失败", true);
+      onToast(errorMessage(e, "取消任务失败"), true);
     } finally {
       setBusy(false);
     }
@@ -126,7 +129,7 @@ export default function TasksView({ onToast }: Props) {
                 )}
                 <span className="spacer" />
                 {cancelable && (
-                  <button className="btn sm danger" onClick={() => void cancel(t)} disabled={busy}>
+                  <button className="btn sm danger" onClick={() => setCancelTarget(t)} disabled={busy}>
                     取消任务
                   </button>
                 )}
@@ -154,6 +157,18 @@ export default function TasksView({ onToast }: Props) {
             {loadingMore ? "加载中…" : "加载更多"}
           </button>
         )}
+
+        <ConfirmDialog
+          open={Boolean(cancelTarget)}
+          title="取消任务"
+          message={`确定取消任务 #${cancelTarget?.id.slice(0, 8) || ""}？`}
+          confirmText="取消任务"
+          cancelText="返回"
+          danger
+          busy={busy}
+          onConfirm={() => cancelTarget && void cancel(cancelTarget)}
+          onCancel={() => setCancelTarget(null)}
+        />
       </div>
     </div>
   );

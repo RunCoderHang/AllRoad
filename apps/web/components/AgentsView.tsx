@@ -1,8 +1,8 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useState } from "react";
+import ConfirmDialog from "./ConfirmDialog";
 import {
-  ApiError,
   endpoints,
   type Agent,
   type AgentExample,
@@ -10,6 +10,7 @@ import {
   type AvailableModel,
   type Skill,
 } from "@/lib/api";
+import { errorMessage } from "@/lib/errors";
 
 type Props = {
   onToast: (text: string, error?: boolean) => void;
@@ -56,6 +57,7 @@ export default function AgentsView({ onToast, onStartChat }: Props) {
   const [q, setQ] = useState("");
   const [onlyFav, setOnlyFav] = useState(false);
   const [editing, setEditing] = useState<Agent | null | "new">(null);
+  const [deleteTarget, setDeleteTarget] = useState<Agent | null>(null);
   const [form, setForm] = useState<FormState>(EMPTY_FORM);
 
   const reload = useCallback(async () => {
@@ -74,7 +76,7 @@ export default function AgentsView({ onToast, onStartChat }: Props) {
   useEffect(() => {
     setLoading(true);
     reload()
-      .catch((e: unknown) => onToast(e instanceof ApiError ? e.message : "加载智能体失败", true))
+      .catch((e: unknown) => onToast(errorMessage(e, "加载智能体失败"), true))
       .finally(() => setLoading(false));
   }, [reload, onToast]);
 
@@ -83,7 +85,7 @@ export default function AgentsView({ onToast, onStartChat }: Props) {
     try {
       await fn();
     } catch (e) {
-      onToast(e instanceof ApiError ? e.message : "操作失败", true);
+      onToast(errorMessage(e, "操作失败"), true);
     } finally {
       setBusy(false);
     }
@@ -170,10 +172,14 @@ export default function AgentsView({ onToast, onStartChat }: Props) {
       await reload();
     });
 
-  const remove = (a: Agent) => {
-    if (!window.confirm(`删除智能体「${a.name}」？绑定该智能体的会话会变为通用助手。`)) return;
+  const remove = (a: Agent) => setDeleteTarget(a);
+
+  const confirmRemove = () => {
+    const target = deleteTarget;
+    if (!target) return;
     void guard(async () => {
-      await endpoints.deleteAgent(a.id);
+      await endpoints.deleteAgent(target.id);
+      setDeleteTarget(null);
       await reload();
       onToast("智能体已删除");
     });
@@ -516,6 +522,17 @@ export default function AgentsView({ onToast, onStartChat }: Props) {
           </div>
         </div>
       )}
+
+      <ConfirmDialog
+        open={Boolean(deleteTarget)}
+        title="删除智能体"
+        message={`删除智能体「${deleteTarget?.name || ""}」？绑定该智能体的会话会变为通用助手。`}
+        confirmText="删除"
+        danger
+        busy={busy}
+        onConfirm={confirmRemove}
+        onCancel={() => setDeleteTarget(null)}
+      />
     </div>
   );
 }

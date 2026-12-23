@@ -2,7 +2,8 @@
 
 import { useEffect, useRef, useState } from "react";
 import type { Agent, AvailableModel, Conversation, Message } from "@/lib/api";
-import { renderMarkdown } from "@/lib/markdown";
+import { copyText } from "@/lib/clipboard";
+import Markdown from "./Markdown";
 
 type Streaming = { messageId: string; content: string } | null;
 type AgentStatus = { status: string; detail?: string } | null;
@@ -23,6 +24,7 @@ type Props = {
   onRegenerate: (messageId: string) => void;
   onRenameClick: () => void;
   loading: boolean;
+  onToast: (text: string, error?: boolean) => void;
 };
 
 export default function ChatView({
@@ -41,6 +43,7 @@ export default function ChatView({
   onRegenerate,
   onRenameClick,
   loading,
+  onToast,
 }: Props) {
   const [input, setInput] = useState("");
   const [sending, setSending] = useState(false);
@@ -67,12 +70,12 @@ export default function ChatView({
   };
 
   const copy = async (m: Message) => {
-    try {
-      await navigator.clipboard.writeText(m.content);
+    const ok = await copyText(m.content);
+    if (ok) {
       setCopiedId(m.id);
       setTimeout(() => setCopiedId(null), 1200);
-    } catch {
-      /* ignore */
+    } else {
+      onToast("复制失败，请手动选择文本复制", true);
     }
   };
 
@@ -150,7 +153,9 @@ export default function ChatView({
             <div key={m.id} className={`msg-row ${isUser ? "user" : "assistant"}`}>
               <div className="msg-avatar">{isUser ? "我" : "🤖"}</div>
               <div className="bubble-wrap">
-                <div className="bubble" dangerouslySetInnerHTML={{ __html: renderMarkdown(m.content || "") }} />
+                <div className="bubble">
+                  <Markdown content={m.content || ""} />
+                </div>
                 <div className="msg-meta">
                   <span>#{m.seq}</span>
                   {metaModel && <span>· {metaModel}</span>}
@@ -170,10 +175,9 @@ export default function ChatView({
           <div className="msg-row assistant">
             <div className="msg-avatar">🤖</div>
             <div className="bubble-wrap">
-              <div
-                className="bubble streaming-cursor"
-                dangerouslySetInnerHTML={{ __html: renderMarkdown(streaming.content || "") }}
-              />
+              <div className="bubble streaming-cursor">
+                <Markdown content={streaming.content || ""} />
+              </div>
               <div className="msg-meta">正在生成…</div>
             </div>
           </div>
@@ -207,6 +211,7 @@ export default function ChatView({
             }}
             placeholder="输入消息… （Enter 发送，Shift+Enter 换行）"
             rows={1}
+            maxLength={100000}
           />
           {generating ? (
             <button className="send-btn stop" onClick={onStop} title="停止生成">
@@ -225,7 +230,9 @@ export default function ChatView({
         </div>
         <div className="composer-hint">
           <span>回复由已配置的模型生成，内容仅供参考。</span>
-          <span>{sending ? "发送中…" : "Enter 发送"}</span>
+          <span className={input.length > 90000 ? "error-text" : ""}>
+            {input.length.toLocaleString()} / 100,000 · {sending ? "发送中…" : "Enter 发送"}
+          </span>
         </div>
       </div>
     </div>

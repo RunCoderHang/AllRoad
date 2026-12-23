@@ -1,7 +1,8 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { ApiError, endpoints, type Model, type UsageResponse } from "@/lib/api";
+import { endpoints, type Model, type UsageResponse } from "@/lib/api";
+import { errorMessage } from "@/lib/errors";
 
 type Props = { onToast: (text: string, error?: boolean) => void };
 
@@ -25,6 +26,10 @@ export default function UsageView({ onToast }: Props) {
   const [loading, setLoading] = useState(true);
 
   const load = useCallback(async () => {
+    if (dateFrom && dateTo && dateFrom > dateTo) {
+      onToast("开始日期不能晚于结束日期", true);
+      return;
+    }
     setLoading(true);
     try {
       const [u, ms] = await Promise.all([
@@ -34,7 +39,7 @@ export default function UsageView({ onToast }: Props) {
       setUsage(u);
       setModels(ms);
     } catch (e) {
-      onToast(e instanceof ApiError ? e.message : "加载用量失败", true);
+      onToast(errorMessage(e, "加载用量失败"), true);
     } finally {
       setLoading(false);
     }

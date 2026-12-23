@@ -17,6 +17,7 @@ const COMMANDS: { label: string; view?: View; icon: string; action?: "new" }[] =
   { label: "新建会话", icon: "＋", action: "new" },
   { label: "智能体", icon: "🤖", view: "agents" },
   { label: "技能", icon: "🧩", view: "skills" },
+  { label: "知识库", icon: "📚", view: "knowledge" },
   { label: "模型与功能绑定", icon: "🧠", view: "models" },
   { label: "用量与成本", icon: "📊", view: "usage" },
   { label: "任务", icon: "🗂️", view: "tasks" },

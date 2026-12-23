@@ -217,7 +217,8 @@ export function hasSessionHint(): boolean {
   if (memoryAccessToken || window.localStorage.getItem(ACCESS_KEY) || window.localStorage.getItem(REFRESH_KEY)) {
     return true;
   }
-  return getAuthMode() === "cookie";
+  // 仅当此前确实以 Cookie 模式登录过（存在显式标记）才尝试恢复
+  return window.localStorage.getItem(AUTH_MODE_KEY) === "cookie";
 }
 
 export function setTokens(pair: TokenPair): void {

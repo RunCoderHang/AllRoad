@@ -1,7 +1,8 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { ApiError, endpoints, setTokens, type User } from "@/lib/api";
+import { endpoints, setTokens, type User } from "@/lib/api";
+import { errorMessage } from "@/lib/errors";
 
 export default function AuthScreen({ onAuthed }: { onAuthed: (user: User) => void }) {
   const [checking, setChecking] = useState(true);
@@ -20,7 +21,7 @@ export default function AuthScreen({ onAuthed }: { onAuthed: (user: User) => voi
         setMode(r.initialized ? "login" : "bootstrap");
       })
       .catch((e: unknown) => {
-        setError(e instanceof ApiError ? e.message : "无法连接服务器");
+        setError(errorMessage(e, "无法连接服务器"));
       })
       .finally(() => setChecking(false));
   }, []);
@@ -52,11 +53,7 @@ export default function AuthScreen({ onAuthed }: { onAuthed: (user: User) => voi
       const me = await endpoints.me();
       onAuthed(me);
     } catch (err) {
-      if (err instanceof ApiError) {
-        setError(err.message || err.code);
-      } else {
-        setError("请求失败，请稍后重试");
-      }
+      setError(errorMessage(err, "请求失败，请稍后重试"));
     } finally {
       setBusy(false);
     }

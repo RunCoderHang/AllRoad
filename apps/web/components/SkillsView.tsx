@@ -1,14 +1,15 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
+import ConfirmDialog from "./ConfirmDialog";
 import {
-  ApiError,
   endpoints,
   type AgentExample,
   type AvailableModel,
   type Skill,
   type SkillInput,
 } from "@/lib/api";
+import { errorMessage } from "@/lib/errors";
 
 type Props = { onToast: (text: string, error?: boolean) => void };
 
@@ -38,6 +39,7 @@ export default function SkillsView({ onToast }: Props) {
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
   const [editing, setEditing] = useState<Skill | null | "new">(null);
+  const [deleteTarget, setDeleteTarget] = useState<Skill | null>(null);
   const [form, setForm] = useState<FormState>(EMPTY_FORM);
 
   const reload = useCallback(async () => {
@@ -49,7 +51,7 @@ export default function SkillsView({ onToast }: Props) {
   useEffect(() => {
     setLoading(true);
     reload()
-      .catch((e: unknown) => onToast(e instanceof ApiError ? e.message : "加载技能失败", true))
+      .catch((e: unknown) => onToast(errorMessage(e, "加载技能失败"), true))
       .finally(() => setLoading(false));
   }, [reload, onToast]);
 
@@ -58,7 +60,7 @@ export default function SkillsView({ onToast }: Props) {
     try {
       await fn();
     } catch (e) {
-      onToast(e instanceof ApiError ? e.message : "操作失败", true);
+      onToast(errorMessage(e, "操作失败"), true);
     } finally {
       setBusy(false);
     }
@@ -123,10 +125,14 @@ export default function SkillsView({ onToast }: Props) {
       await reload();
     });
 
-  const remove = (s: Skill) => {
-    if (!window.confirm(`删除技能「${s.name}」？关联的智能体会自动解除该技能。`)) return;
+  const remove = (s: Skill) => setDeleteTarget(s);
+
+  const confirmRemove = () => {
+    const target = deleteTarget;
+    if (!target) return;
     void guard(async () => {
-      await endpoints.deleteSkill(s.id);
+      await endpoints.deleteSkill(target.id);
+      setDeleteTarget(null);
       await reload();
       onToast("技能已删除");
     });
@@ -348,6 +354,17 @@ export default function SkillsView({ onToast }: Props) {
           </div>
         </div>
       )}
+
+      <ConfirmDialog
+        open={Boolean(deleteTarget)}
+        title="删除技能"
+        message={`删除技能「${deleteTarget?.name || ""}」？关联的智能体会自动解除该技能。`}
+        confirmText="删除"
+        danger
+        busy={busy}
+        onConfirm={confirmRemove}
+        onCancel={() => setDeleteTarget(null)}
+      />
     </div>
   );
 }

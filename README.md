@@ -24,7 +24,13 @@ docs/        方案、任务拆解、环境分册、原型
 
 - 页面/能力：首次初始化与登录（用户名+密码）、会话侧栏（分页/重命名/⌘K 本地搜索）、流式对话（WS `message.delta` / `message.created` / `agent.status`、重新生成、模型与智能体切换）、智能体管理（CRUD/收藏/示例/技能关联/默认模型与温度/开始对话）、技能管理（CRUD/示例/工具白名单/默认模型）、模型管理（供应商/模型/功能绑定/连通性测试）、用量与成本（日期范围汇总与按天/模型明细）、任务（状态过滤/游标分页/取消）、设备与同步（远程登出）、个人设置（改密/主题）、知识库占位页、深/浅主题、移动端侧栏抽屉。
 - 本地开发：`cd apps/web && npm install && npm run dev`（默认 `http://127.0.0.1:3000`；接口默认同源 `/v1`，可用 `NEXT_PUBLIC_API_BASE` 覆盖）。
-- 构建与部署：`bash deploy/web-deploy.sh`（构建 → 上传 `apps/web/out` → 重载 nginx）；nginx 配置见 `deploy/nginx-allroad.conf`（80 端口：静态站点 + `/v1`、`/v1/stream` WS、`/healthz` 反代到 127.0.0.1:8000）。
+- 构建与部署：`bash deploy/web-deploy.sh`（构建 → 上传 `apps/web/out` → 重载 nginx）。
+- nginx 配置：
+  - `deploy/nginx-allroad-ssl.conf`（当前线上）：HTTPS 双入口（`aishawn.cn` / `www.aishawn.cn` 使用 Let's Encrypt 证书 `/etc/letsencrypt/live/aishawn.cn/`；`121.40.40.75` 使用自签 IP 证书 `/etc/nginx/ssl/allroad-ip.crt` 作为备用入口），80 端口 301 跳转 HTTPS 并保留 ACME 校验路径；公共 location 见 `deploy/nginx-allroad-common.conf`。
+  - `deploy/nginx-allroad.conf`：纯 HTTP 备用配置。
+- 域名与备案注意：服务器位于阿里云中国内地节点，未备案域名在公网会被阿里云拦截（HTTP 返回 403 Beaver、HTTPS SNI 连接被断开），需完成 ICP 备案后域名入口才可公网访问；备案前可使用 `https://121.40.40.75/`（自签证书需浏览器确认一次）。
+- 证书续期：`certbot.timer` 已启用，续期后通过 `/etc/letsencrypt/renewal-hooks/deploy/reload-nginx.sh` 自动重载 nginx；如 HTTP-01 因备案拦截失败，可改用 DNS-01（阿里云 DNS TXT 记录）续期。
+- Token 模式：HTTPS 页面自动启用 Cookie 模式（refresh_token 存 HttpOnly/Secure/SameSite=Strict Cookie，access_token 仅存内存）；HTTP 环境回退 Bearer localStorage 兼容模式。
 
 ## 后端本地运行（需 Python ≥ 3.11）
 

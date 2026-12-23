@@ -340,3 +340,34 @@ code { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
 @media (max-width: 860px) {
   .toast { top: 64px; bottom: auto; }
 }
+
+
+/* ---------- P1-B: 侧栏分组 / 趋势图 / 移动端触控 ---------- */
+.side-manage { border-top: 1px solid var(--border); }
+.side-manage-toggle {
+  width: 100%; background: none; border: none; cursor: pointer; padding: 8px 12px;
+  font-family: inherit; text-align: left;
+}
+.side-manage-toggle:hover { color: var(--text); }
+.side-nav-manage { border-top: none; padding-top: 2px; }
+.stat-grid { grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); }
+.trend-chart { display: flex; align-items: flex-end; gap: 6px; height: 140px; padding-top: 6px; }
+.trend-col { flex: 1 1 0; min-width: 0; display: flex; flex-direction: column; align-items: center; gap: 4px; height: 100%; justify-content: flex-end; }
+.trend-bar-wrap { height: 108px; width: 100%; max-width: 30px; display: flex; flex-direction: column-reverse; }
+.trend-bar { width: 100%; border-radius: 4px 4px 0 0; }
+.trend-bar.prompt { background: var(--accent); }
+.trend-bar.completion { background: var(--ok); }
+.trend-label { font-size: 10px; color: var(--muted); white-space: nowrap; }
+.trend-legend { display: flex; gap: 14px; font-size: 12px; color: var(--muted); margin-top: 8px; }
+.trend-legend .dot { display: inline-block; width: 8px; height: 8px; border-radius: 2px; margin-right: 5px; }
+.trend-legend .dot.prompt { background: var(--accent); }
+.trend-legend .dot.completion { background: var(--ok); }
+.fallback-badge {
+  display: inline-block; padding: 0 5px; border-radius: 4px; font-size: 10px;
+  color: var(--warn); background: rgba(251, 191, 36, 0.12);
+}
+@media (max-width: 860px) {
+  .conv-item .edit { opacity: 0.65; padding: 6px; font-size: 14px; }
+  .side-manage-toggle { padding: 10px 12px; }
+  .trend-chart { gap: 3px; }
+}

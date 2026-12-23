@@ -699,6 +699,7 @@ export default function App() {
               <input
                 className="input"
                 value={renameText}
+                aria-label="会话标题"
                 autoFocus
                 maxLength={200}
                 onChange={(e) => setRenameText(e.target.value)}

@@ -92,6 +92,7 @@ export default function TasksView({ onToast }: Props) {
           <select
             className="select"
             style={{ width: 150 }}
+            aria-label="按状态筛选任务"
             value={statusFilter}
             onChange={(e) => setStatusFilter(e.target.value)}
           >
@@ -106,12 +107,12 @@ export default function TasksView({ onToast }: Props) {
           </button>
         </div>
         <p className="view-desc">
-          长任务（后台处理、工具执行等）的状态与进度；排队中 / 运行中的任务可取消。实时进度通过 WebSocket 的 task.progress 事件推送。
+          长任务（后台处理、工具执行等）的状态与进度；排队中 / 运行中的任务可取消，任务进度会实时更新。
         </p>
 
         {loading && <div className="hint">加载中…</div>}
         {!loading && tasks.length === 0 && (
-          <div className="placeholder">暂无任务记录。当前版本尚未提供任务创建入口，后续工具与长任务能力会在这里展示。</div>
+          <div className="placeholder">暂无任务记录，任务功能即将上线。</div>
         )}
 
         {tasks.map((t) => {

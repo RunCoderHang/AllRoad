@@ -226,6 +226,7 @@ export default function AgentsView({ onToast, onStartChat }: Props) {
             className="input"
             style={{ maxWidth: 280 }}
             placeholder="搜索名称 / 简介"
+            aria-label="搜索智能体"
             value={q}
             onChange={(e) => setQ(e.target.value)}
           />
@@ -253,7 +254,7 @@ export default function AgentsView({ onToast, onStartChat }: Props) {
               {a.enabled ? <span className="tag ok">启用</span> : <span className="tag warn">停用</span>}
               {a.default_model_id && <span className="tag">模型：{modelName(a.default_model_id)}</span>}
               <span className="spacer" />
-              <button className="btn ghost sm" onClick={() => void toggleFav(a)} disabled={busy} title="收藏/取消收藏">
+              <button className="btn ghost sm" onClick={() => void toggleFav(a)} disabled={busy} title="收藏/取消收藏" aria-label={favIds.has(a.id) ? `取消收藏 ${a.name}` : `收藏 ${a.name}`}>
                 {favIds.has(a.id) ? "★" : "☆"}
               </button>
             </div>

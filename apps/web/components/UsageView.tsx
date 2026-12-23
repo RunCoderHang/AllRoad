@@ -51,7 +51,7 @@ export default function UsageView({ onToast }: Props) {
 
   const modelName = useMemo(() => {
     const map = new Map(models.map((m) => [m.id, m.display_name || m.model_key]));
-    return (id: string | null) => (id ? map.get(id) || `未知模型（${id.slice(0, 8)}）` : "默认模型");
+    return (id: string | null) => (id ? map.get(id) || `未知模型（${id.slice(0, 8)}）` : "系统默认模型");
   }, [models]);
 
   const setRange = (days: number | null) => {
@@ -68,6 +68,23 @@ export default function UsageView({ onToast }: Props) {
   };
 
   const totalTokens = usage ? usage.prompt_tokens + usage.completion_tokens : 0;
+
+  const daily = useMemo(() => {
+    if (!usage) return [];
+    const map = new Map<string, { prompt: number; completion: number; cost: number }>();
+    for (const it of usage.items) {
+      if (!it.day) continue;
+      const cur = map.get(it.day) || { prompt: 0, completion: 0, cost: 0 };
+      cur.prompt += it.prompt_tokens;
+      cur.completion += it.completion_tokens;
+      cur.cost += it.cost;
+      map.set(it.day, cur);
+    }
+    return [...map.entries()]
+      .sort(([a], [b]) => a.localeCompare(b))
+      .map(([day, v]) => ({ day, ...v, total: v.prompt + v.completion }));
+  }, [usage]);
+  const maxDaily = Math.max(1, ...daily.map((d) => d.total));
 
   return (
     <div className="view">
@@ -87,11 +104,23 @@ export default function UsageView({ onToast }: Props) {
           <div className="row" style={{ flexWrap: "wrap" }}>
             <div className="field" style={{ marginBottom: 0 }}>
               <label>开始日期</label>
-              <input className="input" type="date" value={dateFrom} onChange={(e) => setDateFrom(e.target.value)} />
+              <input
+                className="input"
+                type="date"
+                aria-label="开始日期"
+                value={dateFrom}
+                onChange={(e) => setDateFrom(e.target.value)}
+              />
             </div>
             <div className="field" style={{ marginBottom: 0 }}>
               <label>结束日期</label>
-              <input className="input" type="date" value={dateTo} onChange={(e) => setDateTo(e.target.value)} />
+              <input
+                className="input"
+                type="date"
+                aria-label="结束日期"
+                value={dateTo}
+                onChange={(e) => setDateTo(e.target.value)}
+              />
             </div>
             <span className="spacer" />
             <div className="row" style={{ flexWrap: "wrap" }}>
@@ -117,10 +146,43 @@ export default function UsageView({ onToast }: Props) {
             <div className="l">输入 tokens</div>
           </div>
           <div className="stat">
+            <div className="n">{usage?.completion_tokens.toLocaleString() ?? 0}</div>
+            <div className="l">输出 tokens</div>
+          </div>
+          <div className="stat">
             <div className="n">{fmtCost(usage?.cost ?? 0)}</div>
             <div className="l">估算成本</div>
           </div>
         </div>
+
+        {daily.length > 0 && (
+          <div className="card">
+            <div className="card-head">
+              <div className="card-title">每日 Token 趋势</div>
+              <span className="spacer" />
+              <span className="hint">悬停查看当日明细</span>
+            </div>
+            <div className="trend-chart" role="img" aria-label="每日 Token 用量柱状图">
+              {daily.map((d) => (
+                <div
+                  key={d.day}
+                  className="trend-col"
+                  title={`${d.day}：输入 ${d.prompt.toLocaleString()} / 输出 ${d.completion.toLocaleString()} tokens · 成本 ${fmtCost(d.cost)}`}
+                >
+                  <div className="trend-bar-wrap">
+                    <div className="trend-bar prompt" style={{ height: `${(d.prompt / maxDaily) * 100}%` }} />
+                    <div className="trend-bar completion" style={{ height: `${(d.completion / maxDaily) * 100}%` }} />
+                  </div>
+                  <div className="trend-label">{d.day.slice(5)}</div>
+                </div>
+              ))}
+            </div>
+            <div className="trend-legend">
+              <span><i className="dot prompt" />输入 tokens</span>
+              <span><i className="dot completion" />输出 tokens</span>
+            </div>
+          </div>
+        )}
 
         <div className="card">
           <div className="card-head">

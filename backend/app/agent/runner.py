@@ -35,6 +35,8 @@ class AgentState(TypedDict, total=False):
     usage: dict[str, int]
     error: str | None
     canceled: bool
+    fallback_used: bool
+    attempts: list[str]
     model: str
     model_id: str | None
 
@@ -95,9 +97,11 @@ async def _generate_node(state: AgentState, config: RunnableConfig) -> dict[str,
     parts: list[str] = []
     chunk_index = 0
     last_error: str | None = None
+    attempted: list[str] = []
     for candidate in candidates:
         provider: ChatProvider = candidate["provider"]
         model_key: str = candidate["model"]
+        attempted.append(model_key)
         usage = {"prompt_tokens": 0, "completion_tokens": 0}
         canceled = False
         cancel_event = asyncio.Event()
@@ -168,6 +172,8 @@ async def _generate_node(state: AgentState, config: RunnableConfig) -> dict[str,
                 "usage": usage,
                 "error": None,
                 "canceled": True,
+                "fallback_used": len(attempted) > 1,
+                "attempts": attempted,
                 "model": model_key,
                 "model_id": str(candidate["model_id"]) if candidate.get("model_id") else None,
             }
@@ -176,6 +182,8 @@ async def _generate_node(state: AgentState, config: RunnableConfig) -> dict[str,
             "usage": usage,
             "error": None,
             "canceled": False,
+            "fallback_used": len(attempted) > 1,
+            "attempts": attempted,
             "model": model_key,
             "model_id": str(candidate["model_id"]) if candidate.get("model_id") else None,
         }
@@ -185,6 +193,8 @@ async def _generate_node(state: AgentState, config: RunnableConfig) -> dict[str,
         "usage": {"prompt_tokens": 0, "completion_tokens": 0},
         "error": last_error or "MODEL_NOT_AVAILABLE",
         "canceled": False,
+        "fallback_used": False,
+        "attempts": attempted,
     }
 
 
@@ -228,7 +238,12 @@ async def _persist_node(state: AgentState, config: RunnableConfig) -> dict[str, 
         select(func.coalesce(func.max(Message.seq), 0)).where(Message.conversation_id == conversation_id)
     )
     now = datetime.datetime.now(datetime.UTC)
-    metadata: dict[str, Any] = {"model": model_key, "usage": usage}
+    metadata: dict[str, Any] = {
+        "model": model_key,
+        "usage": usage,
+        "fallback_used": bool(state.get("fallback_used")),
+        "attempts": list(state.get("attempts") or []),
+    }
     if canceled:
         metadata["canceled"] = True
     msg = Message(

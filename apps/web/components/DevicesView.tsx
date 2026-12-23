@@ -1,11 +1,18 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { endpoints, type Device } from "@/lib/api";
 import { errorMessage } from "@/lib/errors";
 import ConfirmDialog from "./ConfirmDialog";
 
 type Props = { onToast: (text: string, error?: boolean) => void };
+
+const PLATFORM_LABELS: Record<string, string> = {
+  web: "网页",
+  cli: "命令行",
+  ios: "iPhone",
+  macos: "Mac",
+};
 
 function fmtTime(s: string | null): string {
   if (!s) return "—";
@@ -19,6 +26,7 @@ export default function DevicesView({ onToast }: Props) {
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
   const [revokeTarget, setRevokeTarget] = useState<Device | null>(null);
+  const [cleanupOpen, setCleanupOpen] = useState(false);
 
   const reload = useCallback(async () => {
     setDevices(await endpoints.devices());
@@ -44,26 +52,66 @@ export default function DevicesView({ onToast }: Props) {
     }
   };
 
+  const cleanupRevoked = async () => {
+    setBusy(true);
+    try {
+      const res = await endpoints.cleanupDevices();
+      setCleanupOpen(false);
+      await reload();
+      onToast(`已清理 ${res.deleted} 个已吊销设备`);
+    } catch (e) {
+      onToast(errorMessage(e, "清理失败"), true);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const sorted = useMemo(
+    () => [...devices].sort((a, b) => Number(a.revoked) - Number(b.revoked)),
+    [devices],
+  );
+  const revokedCount = devices.filter((d) => d.revoked).length;
+  const activeCount = devices.length - revokedCount;
+
   return (
     <div className="view">
       <div className="view-inner">
-        <div className="view-head"><h2>设备与同步</h2></div>
+        <div className="view-head">
+          <h2>设备与同步</h2>
+          <span className="spacer" />
+          {revokedCount > 0 && (
+            <button className="btn sm" onClick={() => setCleanupOpen(true)} disabled={busy}>
+              清理已吊销（{revokedCount}）
+            </button>
+          )}
+        </div>
         <p className="view-desc">
-          登录过本账号的设备列表（Web / CLI / iPhone / Mac）。远程登出会吊销该设备的刷新令牌并断开其会话。
+          登录过本账号的设备列表（网页 / 命令行 / iPhone / Mac）。远程登出会吊销该设备的登录会话；已吊销的设备可以批量清理。
         </p>
         {loading && <div className="hint">加载中…</div>}
         {!loading && devices.length === 0 && (
           <div className="placeholder">暂无设备记录。使用带设备信息的客户端登录后会出现在这里。</div>
         )}
-        {devices.map((d) => (
+        {!loading && devices.length > 0 && (
+          <div className="hint" style={{ marginBottom: 10 }}>
+            有效 {activeCount} 台 · 已吊销 {revokedCount} 台
+          </div>
+        )}
+        {sorted.map((d) => (
           <div key={d.id} className="card">
             <div className="card-head" style={{ marginBottom: 6 }}>
               <div className="card-title">{d.name}</div>
-              <span className="tag">{d.platform}</span>
+              <span className="tag">{PLATFORM_LABELS[d.platform] || d.platform}</span>
+              {d.is_current && <span className="tag accent">本机</span>}
               {d.revoked ? <span className="tag danger">已吊销</span> : <span className="tag ok">有效</span>}
               <span className="spacer" />
               {!d.revoked && (
-                <button className="btn sm danger" onClick={() => setRevokeTarget(d)} disabled={busy}>
+                <button
+                  className="btn sm danger"
+                  onClick={() => setRevokeTarget(d)}
+                  disabled={busy}
+                  aria-label={`远程登出设备 ${d.name}`}
+                >
                   远程登出
                 </button>
               )}
@@ -72,6 +120,7 @@ export default function DevicesView({ onToast }: Props) {
           </div>
         ))}
       </div>
+
       <ConfirmDialog
         open={Boolean(revokeTarget)}
         title="远程登出设备"
@@ -81,6 +130,16 @@ export default function DevicesView({ onToast }: Props) {
         busy={busy}
         onConfirm={() => revokeTarget && void revoke(revokeTarget)}
         onCancel={() => setRevokeTarget(null)}
+      />
+      <ConfirmDialog
+        open={cleanupOpen}
+        title="清理已吊销设备"
+        message={`将永久删除 ${revokedCount} 个已吊销设备记录（不影响当前有效设备），确定继续？`}
+        confirmText="清理"
+        danger
+        busy={busy}
+        onConfirm={() => void cleanupRevoked()}
+        onCancel={() => setCleanupOpen(false)}
       />
     </div>
   );

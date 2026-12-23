@@ -63,6 +63,11 @@ class DeviceOut(BaseModel):
     platform: str
     last_seen_at: datetime.datetime | None = None
     revoked: bool
+    is_current: bool = False
+
+
+class DeviceCleanupOut(BaseModel):
+    deleted: int
 
 
 class ConversationOut(BaseModel):

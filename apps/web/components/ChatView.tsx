@@ -100,6 +100,7 @@ export default function ChatView({
           className="select chat-agent-select"
           style={{ width: 150, padding: "6px 8px" }}
           value={agentValue}
+          aria-label="选择智能体"
           onChange={(e) => onSelectAgent(e.target.value || null)}
           title="会话绑定的智能体（影响人设、示例、默认模型与温度）"
         >
@@ -118,6 +119,7 @@ export default function ChatView({
           className="select chat-model-select"
           style={{ width: 190, padding: "6px 8px" }}
           value={modelValue}
+          aria-label="选择模型"
           onChange={(e) => onSelectModel(e.target.value || null)}
           title="会话使用的模型（默认按功能绑定/系统默认）"
         >
@@ -149,6 +151,8 @@ export default function ChatView({
         {messages.map((m) => {
           const isUser = m.role === "user";
           const metaModel = typeof m.metadata?.model === "string" ? (m.metadata.model as string) : null;
+          const fallbackUsed = m.metadata?.fallback_used === true;
+          const attempts = Array.isArray(m.metadata?.attempts) ? (m.metadata.attempts as string[]) : [];
           return (
             <div key={m.id} className={`msg-row ${isUser ? "user" : "assistant"}`}>
               <div className="msg-avatar">{isUser ? "我" : "🤖"}</div>
@@ -159,7 +163,14 @@ export default function ChatView({
                 <div className="msg-meta">
                   <span>#{m.seq}</span>
                   {metaModel && <span>· {metaModel}</span>}
-                  <button onClick={() => copy(m)}>{copiedId === m.id ? "已复制" : "复制"}</button>
+                  {fallbackUsed && (
+                    <span className="fallback-badge" title={attempts.length ? `尝试顺序：${attempts.join(" → ")}` : "已切换到备用模型"}>
+                      已降级
+                    </span>
+                  )}
+                  <button onClick={() => copy(m)} aria-label="复制消息内容">
+                    {copiedId === m.id ? "已复制" : "复制"}
+                  </button>
                   {!isUser && (
                     <button onClick={() => onRegenerate(m.id)} title="重新生成该回复">
                       重新生成
@@ -210,11 +221,12 @@ export default function ChatView({
               }
             }}
             placeholder="输入消息… （Enter 发送，Shift+Enter 换行）"
+            aria-label="输入消息"
             rows={1}
             maxLength={100000}
           />
           {generating ? (
-            <button className="send-btn stop" onClick={onStop} title="停止生成">
+            <button className="send-btn stop" onClick={onStop} title="停止生成" aria-label="停止生成">
               ■
             </button>
           ) : (
@@ -223,6 +235,7 @@ export default function ChatView({
               onClick={() => void submit()}
               disabled={sending || !input.trim()}
               title="发送"
+              aria-label="发送消息"
             >
               ➤
             </button>

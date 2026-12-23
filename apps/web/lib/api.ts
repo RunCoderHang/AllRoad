@@ -57,6 +57,7 @@ export type Device = {
   platform: string;
   last_seen_at: string | null;
   revoked: boolean;
+  is_current: boolean;
 };
 export type TestResult = { ok: boolean; latency_ms?: number; detail?: string };
 export type AgentExample = {
@@ -412,6 +413,14 @@ export function wsUrl(token: string, cursor: number): string {
   return `${origin}/v1/stream?token=${encodeURIComponent(token)}&cursor=${cursor}`;
 }
 
+function webDeviceName(): string {
+  if (typeof navigator === "undefined") return "Web 浏览器";
+  const ua = navigator.userAgent;
+  const os = /Mac/.test(ua) ? "macOS" : /Windows/.test(ua) ? "Windows" : /Android/.test(ua) ? "Android" : /iPhone|iPad/.test(ua) ? "iOS" : /Linux/.test(ua) ? "Linux" : "Web";
+  const br = /Edg\//.test(ua) ? "Edge" : /Chrome\//.test(ua) ? "Chrome" : /Firefox\//.test(ua) ? "Firefox" : /Safari\//.test(ua) ? "Safari" : "浏览器";
+  return `${br} · ${os}`;
+}
+
 export const endpoints = {
   bootstrapStatus: () => api<{ initialized: boolean }>("/v1/auth/bootstrap-status", { auth: false }),
   bootstrap: (username: string, password: string) =>
@@ -424,7 +433,14 @@ export const endpoints = {
   login: (username: string, password: string, remember_me: boolean) =>
     api<TokenPair>("/v1/auth/login", {
       method: "POST",
-      body: { username, password, remember_me, token_mode: tokenModeForLogin() },
+      body: {
+        username,
+        password,
+        remember_me,
+        token_mode: tokenModeForLogin(),
+        device_name: webDeviceName(),
+        platform: "web",
+      },
       auth: false,
       credentials: tokenModeForLogin() === "cookie" ? "include" : "same-origin",
     }),
@@ -506,6 +522,7 @@ export const endpoints = {
 
   devices: () => api<Device[]>("/v1/devices"),
   deleteDevice: (id: string) => api<void>(`/v1/devices/${id}`, { method: "DELETE" }),
+  cleanupDevices: () => api<{ deleted: number }>("/v1/devices/cleanup-revoked", { method: "POST" }),
 
   agents: (params?: { favorite?: boolean; q?: string }) => {
     const qs = new URLSearchParams();

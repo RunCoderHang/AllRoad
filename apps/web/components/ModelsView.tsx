@@ -6,7 +6,15 @@ import { errorMessage } from "@/lib/errors";
 import ConfirmDialog from "./ConfirmDialog";
 
 const CAPS = ["chat", "embedding", "vision", "tool_calling", "long_context"];
-const PROVIDER_TYPES = ["openai_compatible", "openai", "anthropic", "ollama", "huawei_maas"];
+const PROVIDER_TYPES = ["openai_compatible", "openai_compat", "openai", "anthropic", "ollama", "huawei_maas"];
+const PROVIDER_TYPE_LABELS: Record<string, string> = {
+  openai_compatible: "OpenAI 兼容",
+  openai_compat: "OpenAI 兼容",
+  openai: "OpenAI",
+  anthropic: "Anthropic",
+  ollama: "Ollama 本地",
+  huawei_maas: "华为云 ModelArts",
+};
 
 type Props = { onToast: (text: string, error?: boolean) => void };
 
@@ -239,14 +247,14 @@ export default function ModelsView({ onToast }: Props) {
       <div className="view-inner">
         <div className="view-head"><h2>模型</h2></div>
         <p className="view-desc">
-          管理模型供应商与模型，并为「对话（main）」指定主模型与备用模型；主模型失败时自动切换备用。API Key 加密存储、不回显。
+          管理模型供应商与模型，并为日常对话指定主模型与备用模型；主模型失败时自动切换备用。API Key 加密存储、不回显。
         </p>
 
         <div className="card">
-          <div className="card-head"><div className="card-title">功能绑定（Model Bindings）</div></div>
+          <div className="card-head"><div className="card-title">功能绑定</div></div>
           <div className="grid2">
             <div className="field">
-              <label>主模型（purpose = main）</label>
+              <label>主模型（日常对话使用）</label>
               <select className="select" value={mainModel} onChange={(e) => setMainModel(e.target.value)}>
                 <option value="">未绑定（使用系统默认模型）</option>
                 {enabledModels.map((m) => (
@@ -255,7 +263,7 @@ export default function ModelsView({ onToast }: Props) {
               </select>
             </div>
             <div className="field">
-              <label>备用模型（fallback，按勾选顺序尝试）</label>
+              <label>备用模型（主模型失败时按勾选顺序尝试）</label>
               <div className="check-list">
                 {enabledModels.filter((m) => m.id !== mainModel).length === 0 && (
                   <span className="hint">暂无可选备用模型</span>
@@ -281,7 +289,7 @@ export default function ModelsView({ onToast }: Props) {
           </div>
           <div className="row">
             <button className="btn primary" onClick={() => void saveBinding()} disabled={busy}>保存绑定</button>
-            {bindings.length > 0 && <span className="hint">已配置：{bindings.map((b) => b.purpose).join("、")}</span>}
+            {bindings.length > 0 && <span className="hint">已配置：{bindings.map((b) => (b.purpose === "main" ? "主对话模型" : b.purpose)).join("、")}</span>}
           </div>
         </div>
 
@@ -292,7 +300,7 @@ export default function ModelsView({ onToast }: Props) {
             <div key={p.id} className="card" style={{ background: "var(--bg)", marginBottom: 10 }}>
               <div className="card-head" style={{ marginBottom: 6 }}>
                 <div className="card-title">{p.label || "未命名供应商"}</div>
-                <span className="tag">{p.type}</span>
+                <span className="tag">{PROVIDER_TYPE_LABELS[p.type] || p.type}</span>
                 {p.enabled ? <span className="tag ok">启用</span> : <span className="tag warn">停用</span>}
                 {p.has_credentials && <span className="tag accent">已配置密钥</span>}
                 <span className="spacer" />
@@ -317,7 +325,7 @@ export default function ModelsView({ onToast }: Props) {
             <div className="field">
               <label>类型</label>
               <select className="select" value={pType} onChange={(e) => setPType(e.target.value)}>
-                {PROVIDER_TYPES.map((t) => <option key={t} value={t}>{t}</option>)}
+                {PROVIDER_TYPES.map((t) => <option key={t} value={t}>{PROVIDER_TYPE_LABELS[t] || t}</option>)}
               </select>
             </div>
             <div className="field">

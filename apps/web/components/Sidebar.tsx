@@ -1,21 +1,27 @@
 "use client";
 
+import { useEffect, useState } from "react";
 import type { Conversation, User } from "@/lib/api";
 import type { ConnStatus } from "@/lib/ws";
 
 export type View = "chat" | "agents" | "skills" | "knowledge" | "models" | "usage" | "tasks" | "devices" | "settings";
 
-const NAV_ITEMS: { view: View; icon: string; label: string }[] = [
+const CORE_NAV: { view: View; icon: string; label: string }[] = [
   { view: "chat", icon: "💬", label: "对话" },
   { view: "agents", icon: "🤖", label: "智能体" },
   { view: "skills", icon: "🧩", label: "技能" },
   { view: "knowledge", icon: "📚", label: "知识库" },
-  { view: "models", icon: "🧠", label: "模型" },
+];
+
+const MANAGE_NAV: { view: View; icon: string; label: string }[] = [
+  { view: "models", icon: "🧠", label: "模型与绑定" },
   { view: "usage", icon: "📊", label: "用量与成本" },
   { view: "tasks", icon: "🗂️", label: "任务" },
   { view: "devices", icon: "📱", label: "设备与同步" },
   { view: "settings", icon: "⚙️", label: "个人设置" },
 ];
+
+const MANAGE_VIEWS: View[] = ["models", "usage", "tasks", "devices", "settings"];
 
 type Props = {
   user: User;
@@ -58,6 +64,10 @@ export default function Sidebar({
 }: Props) {
   const wsText =
     wsStatus === "connected" ? "实时连接正常" : wsStatus === "offline" ? "离线" : "连接中…";
+  const [manageOpen, setManageOpen] = useState(false);
+  useEffect(() => {
+    if (MANAGE_VIEWS.includes(view)) setManageOpen(true);
+  }, [view]);
   return (
     <aside className={`sidebar ${open ? "open" : ""}`}>
       <div className="side-top">
@@ -98,6 +108,7 @@ export default function Sidebar({
             <button
               className="edit"
               title="重命名"
+              aria-label={`重命名会话 ${c.title || "新会话"}`}
               onClick={(e) => {
                 e.stopPropagation();
                 onRename(c);
@@ -108,6 +119,7 @@ export default function Sidebar({
             <button
               className="edit"
               title="删除会话"
+              aria-label={`删除会话 ${c.title || "新会话"}`}
               onClick={(e) => {
                 e.stopPropagation();
                 onDelete(c);
@@ -124,8 +136,8 @@ export default function Sidebar({
         )}
       </div>
 
-      <nav className="side-nav">
-        {NAV_ITEMS.map((item) => (
+      <nav className="side-nav" aria-label="核心功能">
+        {CORE_NAV.map((item) => (
           <button
             key={item.view}
             className={`nav-item ${view === item.view ? "active" : ""}`}
@@ -139,6 +151,35 @@ export default function Sidebar({
           </button>
         ))}
       </nav>
+
+      <div className="side-manage">
+        <button
+          className="side-section side-manage-toggle"
+          onClick={() => setManageOpen((v) => !v)}
+          aria-expanded={manageOpen}
+          aria-controls="side-manage-nav"
+        >
+          <span>管理</span>
+          <span>{manageOpen ? "▾" : "▸"}</span>
+        </button>
+        {manageOpen && (
+          <nav id="side-manage-nav" className="side-nav side-nav-manage" aria-label="管理">
+            {MANAGE_NAV.map((item) => (
+              <button
+                key={item.view}
+                className={`nav-item ${view === item.view ? "active" : ""}`}
+                onClick={() => {
+                  onView(item.view);
+                  onClose();
+                }}
+              >
+                <span className="nav-ico">{item.icon}</span>
+                <span>{item.label}</span>
+              </button>
+            ))}
+          </nav>
+        )}
+      </div>
 
       <div className="side-user">
         <div className="avatar">{(user.username || "A").slice(0, 1).toUpperCase()}</div>

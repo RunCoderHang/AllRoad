@@ -176,6 +176,18 @@ paths:
                 items: { $ref: '#/components/schemas/Device' }
         '401': { $ref: '#/components/responses/Unauthorized' }
 
+  /v1/devices/cleanup-revoked:
+    post:
+      tags: [Devices]
+      summary: 批量清理已吊销设备
+      responses:
+        '200':
+          description: 已清理数量
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/DeviceCleanupResult' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+
   /v1/devices/{id}:
     delete:
       tags: [Devices]
@@ -982,6 +994,13 @@ components:
         platform: { type: string, enum: [web, cli, ios, macos] }
         last_seen_at: { type: [string, 'null'], format: date-time }
         revoked: { type: boolean }
+        is_current: { type: boolean, description: 是否为当前请求所用令牌对应的设备 }
+
+    DeviceCleanupResult:
+      type: object
+      required: [deleted]
+      properties:
+        deleted: { type: integer }
 
     Task:
       type: object

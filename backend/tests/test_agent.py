@@ -52,6 +52,7 @@ async def test_generate_node_streams_and_accumulates_usage() -> None:
     )
     assert state["reply"] == "你好世界"
     assert state["error"] is None
+    assert state["fallback_used"] is False
     assert "".join(d for d, _ in deltas) == "你好世界"
     assert [seq for _, seq in deltas] == list(range(1, len(deltas) + 1))
     assert state["usage"]["completion_tokens"] >= 1
@@ -118,6 +119,8 @@ async def test_generate_node_falls_back_to_next_candidate() -> None:
     assert state["reply"] == "备用模型回复"
     assert state["model"] == "good-model"
     assert state["model_id"] == "22222222-2222-2222-2222-222222222222"
+    assert state["fallback_used"] is True
+    assert state["attempts"] == ["bad-model", "good-model"]
 
 
 @pytest.mark.asyncio

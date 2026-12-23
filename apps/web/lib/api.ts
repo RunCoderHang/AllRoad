@@ -132,6 +132,34 @@ export type UsageSummary = {
   completion_tokens: number;
   cost: number;
 };
+export type KBConnector = {
+  id: string;
+  name: string;
+  type: "ragflow" | "dify" | "fastgpt" | "qanything" | "custom";
+  endpoint: string;
+  config: Record<string, unknown>;
+  enabled: boolean;
+  has_credentials: boolean;
+  created_at: string;
+  updated_at: string;
+};
+export type KBConnectorInput = {
+  name?: string;
+  type?: KBConnector["type"];
+  endpoint?: string;
+  api_key?: string | null;
+  config?: Record<string, unknown>;
+  enabled?: boolean;
+};
+export type KBChunk = { content: string; score: number | null; title: string | null };
+export type KBRetrievalRecord = {
+  id: string;
+  connector_id: string | null;
+  query: string;
+  top_k: number;
+  result_meta: Record<string, unknown> | null;
+  created_at: string;
+};
 export type ModelAttemptStat = {
   model_key: string;
   attempts: number;
@@ -575,6 +603,16 @@ export const endpoints = {
     return api<UsageResponse>(`/v1/usage${suffix}`);
   },
 
+  kbConnectors: () => api<KBConnector[]>("/v1/kb/connectors"),
+  createKbConnector: (body: KBConnectorInput) => api<KBConnector>("/v1/kb/connectors", { method: "POST", body }),
+  patchKbConnector: (id: string, body: KBConnectorInput) => api<KBConnector>(`/v1/kb/connectors/${id}`, { method: "PATCH", body }),
+  deleteKbConnector: (id: string) => api<void>(`/v1/kb/connectors/${id}`, { method: "DELETE" }),
+  queryKbConnector: (id: string, query: string, top_k = 5) =>
+    api<{ connector_id: string; chunks: KBChunk[]; count: number }>(`/v1/kb/connectors/${id}/query`, {
+      method: "POST",
+      body: { query, top_k },
+    }),
+  kbRetrievals: () => api<KBRetrievalRecord[]>("/v1/kb/retrievals"),
   createTask: (body: { prompt: string; title?: string; agent_id?: string | null; model_id?: string | null }) =>
     api<Task>("/v1/tasks", { method: "POST", body }),
   tasks: async (params?: { cursor?: string | null; limit?: number; status?: string }) => {

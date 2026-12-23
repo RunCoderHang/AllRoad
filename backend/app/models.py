@@ -27,6 +27,7 @@ USER_STATUS = ENUM("active", "disabled", name="user_status", create_type=False)
 DEVICE_PLATFORM = ENUM("web", "cli", "ios", "macos", name="device_platform", create_type=False)
 MESSAGE_ROLE = ENUM("user", "assistant", "system", "tool", name="message_role", create_type=False)
 TASK_STATUS = ENUM("queued", "running", "succeeded", "failed", "canceled", name="task_status", create_type=False)
+CONNECTOR_TYPE = ENUM("ragflow", "dify", "fastgpt", "qanything", "custom", name="connector_type", create_type=False)
 
 
 # sessions.revoked_reason 取值：仅 rotated 的旧令牌被再次使用才触发「复用检测」全量吊销
@@ -198,6 +199,49 @@ class ModelAttempt(Base):
     outcome: Mapped[str] = mapped_column(String(16), nullable=False)
     error_code: Mapped[str | None] = mapped_column(String(64), nullable=True)
     fallback_used: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    created_at: Mapped[datetime.datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), nullable=False
+    )
+
+
+class KnowledgeConnector(Base):
+    __tablename__ = "knowledge_connectors"
+
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    owner_user_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("users.id", ondelete="CASCADE"), nullable=False
+    )
+    type: Mapped[str] = mapped_column(CONNECTOR_TYPE, nullable=False)
+    name: Mapped[str] = mapped_column(String, nullable=False)
+    endpoint: Mapped[str] = mapped_column(String, nullable=False)
+    credentials_enc: Mapped[str | None] = mapped_column(String, nullable=True)
+    config: Mapped[dict] = mapped_column(JSONB, nullable=False, default=dict)
+    enabled: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
+    created_at: Mapped[datetime.datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), nullable=False
+    )
+    updated_at: Mapped[datetime.datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), nullable=False
+    )
+
+    @property
+    def has_credentials(self) -> bool:
+        return bool(self.credentials_enc)
+
+
+class KnowledgeRetrieval(Base):
+    __tablename__ = "knowledge_retrievals"
+
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    user_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("users.id", ondelete="CASCADE"), nullable=False
+    )
+    connector_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("knowledge_connectors.id", ondelete="SET NULL"), nullable=True
+    )
+    query: Mapped[str] = mapped_column(String, nullable=False)
+    top_k: Mapped[int] = mapped_column(Integer, nullable=False, default=5)
+    result_meta: Mapped[dict | None] = mapped_column(JSONB, nullable=True)
     created_at: Mapped[datetime.datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now(), nullable=False
     )

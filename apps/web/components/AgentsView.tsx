@@ -8,6 +8,7 @@ import {
   type AgentExample,
   type AgentInput,
   type AvailableModel,
+  type KBConnector,
   type Skill,
 } from "@/lib/api";
 import { errorMessage } from "@/lib/errors";
@@ -26,6 +27,7 @@ type FormState = {
   opening: string;
   default_model_id: string;
   skill_ids: string[];
+  kb_connector_ids: string[];
   temperature: string;
   tool_allowlist: string;
   enabled: boolean;
@@ -41,6 +43,7 @@ const EMPTY_FORM: FormState = {
   opening: "",
   default_model_id: "",
   skill_ids: [],
+  kb_connector_ids: [],
   temperature: "",
   tool_allowlist: "",
   enabled: true,
@@ -52,6 +55,7 @@ export default function AgentsView({ onToast, onStartChat }: Props) {
   const [favIds, setFavIds] = useState<Set<string>>(new Set());
   const [skills, setSkills] = useState<Skill[]>([]);
   const [models, setModels] = useState<AvailableModel[]>([]);
+  const [kbConnectors, setKbConnectors] = useState<KBConnector[]>([]);
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
   const [q, setQ] = useState("");
@@ -61,12 +65,14 @@ export default function AgentsView({ onToast, onStartChat }: Props) {
   const [form, setForm] = useState<FormState>(EMPTY_FORM);
 
   const reload = useCallback(async () => {
-    const [list, favs, sks, ms] = await Promise.all([
+    const [list, favs, sks, ms, kbs] = await Promise.all([
       endpoints.agents(),
       endpoints.agents({ favorite: true }),
       endpoints.skills(),
       endpoints.availableModels(),
+      endpoints.kbConnectors(),
     ]);
+    setKbConnectors(kbs);
     setAgents(list);
     setFavIds(new Set(favs.map((a) => a.id)));
     setSkills(sks);
@@ -123,6 +129,7 @@ export default function AgentsView({ onToast, onStartChat }: Props) {
       opening: a.opening || "",
       default_model_id: a.default_model_id || "",
       skill_ids: [...a.skill_ids],
+      kb_connector_ids: [...(a.kb_connector_ids || [])],
       temperature: temp,
       tool_allowlist: (a.tool_allowlist || []).join(", "),
       enabled: a.enabled,
@@ -159,6 +166,7 @@ export default function AgentsView({ onToast, onStartChat }: Props) {
         default_model_id: form.default_model_id || null,
         params: form.temperature.trim() !== "" && !Number.isNaN(tempNum) ? { temperature: tempNum } : {},
         skill_ids: form.skill_ids,
+        kb_connector_ids: form.kb_connector_ids,
         enabled: form.enabled,
       };
       if (editing === "new") {
@@ -419,6 +427,33 @@ export default function AgentsView({ onToast, onStartChat }: Props) {
                           }
                         />
                         {s.name}
+                      </label>
+                    ))}
+                  </div>
+                )}
+              </div>
+              <div className="field">
+                <label>关联知识库（对话时自动检索）</label>
+                {kbConnectors.length === 0 ? (
+                  <span className="hint">还没有知识库连接器，可在「知识库」页面创建。</span>
+                ) : (
+                  <div className="check-list">
+                    {kbConnectors.map((c) => (
+                      <label key={c.id}>
+                        <input
+                          type="checkbox"
+                          checked={form.kb_connector_ids.includes(c.id)}
+                          onChange={(e) =>
+                            setForm((p) => ({
+                              ...p,
+                              kb_connector_ids: e.target.checked
+                                ? [...p.kb_connector_ids, c.id]
+                                : p.kb_connector_ids.filter((id) => id !== c.id),
+                            }))
+                          }
+                        />
+                        {c.name}
+                        {!c.enabled && <span className="hint">（已停用）</span>}
                       </label>
                     ))}
                   </div>

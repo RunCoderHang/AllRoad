@@ -494,6 +494,96 @@ class UpdateSkillRequest(BaseModel):
         return self
 
 
+# ---------------- Knowledge Base（外部知识库连接器） ----------------
+
+
+_KB_TYPE = Literal["ragflow", "dify", "fastgpt", "qanything", "custom"]
+
+
+def _validate_http_url(value: str) -> str:
+    v = (value or "").strip()
+    if not (v.startswith("http://") or v.startswith("https://")) or len(v) < 10:
+        raise ValueError("端点地址必须以 http:// 或 https:// 开头")
+    return v
+
+
+class KBConnectorCreate(BaseModel):
+    name: str = Field(min_length=1, max_length=80)
+    type: _KB_TYPE = "custom"
+    endpoint: str = Field(min_length=10, max_length=500)
+    api_key: str | None = Field(default=None, max_length=500)
+    config: dict = Field(default_factory=dict)
+    enabled: bool = True
+
+    @field_validator("name")
+    @classmethod
+    def _name_not_blank(cls, v: str) -> str:
+        if not v.strip():
+            raise ValueError("名称不能为空")
+        return v.strip()
+
+    @field_validator("endpoint")
+    @classmethod
+    def _check_endpoint(cls, v: str) -> str:
+        return _validate_http_url(v)
+
+
+class KBConnectorPatch(BaseModel):
+    name: str | None = Field(default=None, min_length=1, max_length=80)
+    type: _KB_TYPE | None = None
+    endpoint: str | None = Field(default=None, min_length=10, max_length=500)
+    api_key: str | None = Field(default=None, max_length=500)
+    config: dict | None = None
+    enabled: bool | None = None
+
+    @field_validator("endpoint")
+    @classmethod
+    def _check_endpoint(cls, v: str | None) -> str | None:
+        return _validate_http_url(v) if v is not None else None
+
+
+class KBConnectorOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: uuid.UUID
+    name: str
+    type: _KB_TYPE
+    endpoint: str
+    config: dict = Field(default_factory=dict)
+    enabled: bool
+    has_credentials: bool = False
+    created_at: datetime.datetime
+    updated_at: datetime.datetime
+
+
+class KBQueryRequest(BaseModel):
+    query: str = Field(min_length=1, max_length=4000)
+    top_k: int = Field(default=5, ge=1, le=20)
+
+
+class KBChunkOut(BaseModel):
+    content: str
+    score: float | None = None
+    title: str | None = None
+
+
+class KBQueryOut(BaseModel):
+    connector_id: uuid.UUID
+    chunks: list[KBChunkOut] = Field(default_factory=list)
+    count: int = 0
+
+
+class KBRetrievalHistoryOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: uuid.UUID
+    connector_id: uuid.UUID | None = None
+    query: str
+    top_k: int
+    result_meta: dict | None = None
+    created_at: datetime.datetime
+
+
 # ---------------- Usage（用量与成本） ----------------
 
 

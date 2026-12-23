@@ -21,6 +21,7 @@ from ..config import get_settings
 from ..db import SessionLocal
 from ..deps import set_rls_user
 from ..events import append_event, make_envelope, mark_delivered, publish_event
+from ..kb_service import build_kb_context
 from ..models import Conversation, Message, Model, ModelAttempt, UsageRecord, User
 from ..redis_client import get_redis
 from .context import DEFAULT_SYSTEM_PROMPT, build_agent_system_prompt, build_context
@@ -266,6 +267,8 @@ async def _persist_node(state: AgentState, config: RunnableConfig) -> dict[str, 
     }
     if canceled:
         metadata["canceled"] = True
+    if cfg.get("kb_meta"):
+        metadata["kb"] = cfg["kb_meta"]
 
     db.add(
         UsageRecord(
@@ -490,8 +493,23 @@ async def _run_turn(
         system_prompt, agent_params, agent_default_model_id = await _load_agent_config(
             db, user_id, conv.agent_id
         )
+        kb_block = ""
+        kb_meta: dict[str, Any] = {}
+        if conv.agent_id is not None:
+            kb_ids = list(
+                await db.scalar(
+                    text("SELECT kb_connector_ids FROM agents WHERE id = :id AND owner_user_id = :uid"),
+                    {"id": conv.agent_id, "uid": user_id},
+                )
+                or []
+            )
+            last_user_text = next((m.content for m in reversed(rows) if m.role == "user"), "")
+            if kb_ids and last_user_text.strip():
+                kb_block, kb_meta = await build_kb_context(
+                    db, user_id=user_id, connector_ids=kb_ids, query=last_user_text
+                )
         messages = build_context(
-            system_prompt,
+            system_prompt + kb_block,
             [(m.role, m.content) for m in rows],
             max_messages=settings.llm_context_messages,
         )
@@ -572,6 +590,7 @@ async def _run_turn(
                         ),
                         "emit_delta": emit_delta,
                         "should_cancel": should_cancel,
+                        "kb_meta": kb_meta,
                         "publish": publish_persisted,
                     }
                 },

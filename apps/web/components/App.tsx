@@ -19,7 +19,7 @@ import ChatView from "./ChatView";
 import ConfirmDialog from "./ConfirmDialog";
 import DevicesView from "./DevicesView";
 import ModelsView from "./ModelsView";
-import Placeholder from "./Placeholder";
+import KnowledgeView from "./KnowledgeView";
 import QuickSearch from "./QuickSearch";
 import SettingsView from "./SettingsView";
 import Sidebar, { type View } from "./Sidebar";
@@ -730,7 +730,7 @@ export default function App() {
             onToast={showToast}
           />
         )}
-        {view === "knowledge" && <Placeholder view="knowledge" />}
+        {view === "knowledge" && <KnowledgeView onToast={showToast} />}
       </main>
 
       <QuickSearch

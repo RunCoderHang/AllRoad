@@ -27,6 +27,9 @@ const PREFER_SERVER_MESSAGE = new Set([
   "CANCEL_NOT_ALLOWED",
   "TOTP_REQUIRED",
   "TOTP_INVALID",
+  "KB_NOT_CONFIGURED",
+  "KB_CONNECTOR_DISABLED",
+  "KB_UPSTREAM_ERROR",
 ]);
 
 function requestIdOf(err: ApiError): string | null {

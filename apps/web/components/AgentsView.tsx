@@ -308,6 +308,7 @@ export default function AgentsView({ onToast, onStartChat }: Props) {
                     maxLength={200}
                     onChange={(e) => setForm((p) => ({ ...p, name: e.target.value }))}
                     placeholder="如：代码评审专家"
+                    aria-label="智能体名称"
                   />
                 </div>
                 <div className="field">
@@ -317,6 +318,7 @@ export default function AgentsView({ onToast, onStartChat }: Props) {
                     value={form.icon}
                     onChange={(e) => setForm((p) => ({ ...p, icon: e.target.value }))}
                     placeholder="🤖"
+                    aria-label="智能体图标"
                   />
                 </div>
               </div>
@@ -327,6 +329,7 @@ export default function AgentsView({ onToast, onStartChat }: Props) {
                   value={form.description}
                   onChange={(e) => setForm((p) => ({ ...p, description: e.target.value }))}
                   placeholder="一句话说明这个智能体能做什么"
+                    aria-label="智能体简介"
                 />
               </div>
               <div className="field">
@@ -337,6 +340,7 @@ export default function AgentsView({ onToast, onStartChat }: Props) {
                   value={form.system_prompt}
                   onChange={(e) => setForm((p) => ({ ...p, system_prompt: e.target.value }))}
                   placeholder="你是……请始终……"
+                    aria-label="系统提示词"
                 />
               </div>
               <div className="grid2">
@@ -347,6 +351,7 @@ export default function AgentsView({ onToast, onStartChat }: Props) {
                     value={form.tone}
                     onChange={(e) => setForm((p) => ({ ...p, tone: e.target.value }))}
                     placeholder="如：简洁、专业、耐心"
+                    aria-label="语气风格"
                   />
                 </div>
                 <div className="field">
@@ -356,6 +361,7 @@ export default function AgentsView({ onToast, onStartChat }: Props) {
                     value={form.opening}
                     onChange={(e) => setForm((p) => ({ ...p, opening: e.target.value }))}
                     placeholder="会话开始时的问候语"
+                    aria-label="开场白"
                   />
                 </div>
               </div>
@@ -364,6 +370,7 @@ export default function AgentsView({ onToast, onStartChat }: Props) {
                   <label>默认模型（可选）</label>
                   <select
                     className="select"
+                    aria-label="默认模型"
                     value={form.default_model_id}
                     onChange={(e) => setForm((p) => ({ ...p, default_model_id: e.target.value }))}
                   >
@@ -387,6 +394,7 @@ export default function AgentsView({ onToast, onStartChat }: Props) {
                     value={form.temperature}
                     onChange={(e) => setForm((p) => ({ ...p, temperature: e.target.value }))}
                     placeholder="留空使用绑定/默认值"
+                    aria-label="温度"
                   />
                 </div>
               </div>
@@ -423,6 +431,7 @@ export default function AgentsView({ onToast, onStartChat }: Props) {
                   value={form.tool_allowlist}
                   onChange={(e) => setForm((p) => ({ ...p, tool_allowlist: e.target.value }))}
                   placeholder="web_search, kb_retrieve"
+                    aria-label="工具白名单"
                 />
               </div>
               <div className="field">
@@ -465,6 +474,7 @@ export default function AgentsView({ onToast, onStartChat }: Props) {
                       value={ex.title || ""}
                       onChange={(e) => updateExample(idx, { title: e.target.value })}
                       placeholder="场景名称（可选）"
+                    aria-label="示例场景名称"
                     />
                     <input
                       className="input"
@@ -473,6 +483,7 @@ export default function AgentsView({ onToast, onStartChat }: Props) {
                       value={ex.order}
                       onChange={(e) => updateExample(idx, { order: Number(e.target.value) || 0 })}
                       title="注入顺序"
+                      aria-label="示例注入顺序"
                     />
                     <label className="row" style={{ gap: 4, fontSize: 12 }}>
                       <input
@@ -495,6 +506,7 @@ export default function AgentsView({ onToast, onStartChat }: Props) {
                       <textarea
                         className="textarea"
                         rows={2}
+                        aria-label="示例用户输入"
                         value={ex.user}
                         onChange={(e) => updateExample(idx, { user: e.target.value })}
                       />
@@ -504,6 +516,7 @@ export default function AgentsView({ onToast, onStartChat }: Props) {
                       <textarea
                         className="textarea"
                         rows={2}
+                        aria-label="示例助手回答"
                         value={ex.assistant}
                         onChange={(e) => updateExample(idx, { assistant: e.target.value })}
                       />

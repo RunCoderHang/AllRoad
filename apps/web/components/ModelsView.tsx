@@ -255,7 +255,7 @@ export default function ModelsView({ onToast }: Props) {
           <div className="grid2">
             <div className="field">
               <label>主模型（日常对话使用）</label>
-              <select className="select" value={mainModel} onChange={(e) => setMainModel(e.target.value)}>
+              <select className="select" aria-label="主模型" value={mainModel} onChange={(e) => setMainModel(e.target.value)}>
                 <option value="">未绑定（使用系统默认模型）</option>
                 {enabledModels.map((m) => (
                   <option key={m.id} value={m.id}>{modelLabel(m)}</option>
@@ -324,22 +324,25 @@ export default function ModelsView({ onToast }: Props) {
           <div className="grid2">
             <div className="field">
               <label>类型</label>
-              <select className="select" value={pType} onChange={(e) => setPType(e.target.value)}>
+              <select className="select" aria-label="供应商类型" value={pType} onChange={(e) => setPType(e.target.value)}>
                 {PROVIDER_TYPES.map((t) => <option key={t} value={t}>{PROVIDER_TYPE_LABELS[t] || t}</option>)}
               </select>
             </div>
             <div className="field">
               <label>名称（label）</label>
-              <input className="input" value={pLabel} onChange={(e) => setPLabel(e.target.value)} placeholder="如：Agnes / 公司网关" />
+              <input className="input" value={pLabel} onChange={(e) => setPLabel(e.target.value)} placeholder="如：Agnes / 公司网关"
+                    aria-label="供应商名称" />
             </div>
           </div>
           <div className="field">
             <label>Base URL</label>
-            <input className="input" value={pBaseUrl} onChange={(e) => setPBaseUrl(e.target.value)} placeholder="https://api.example.com" />
+            <input className="input" value={pBaseUrl} onChange={(e) => setPBaseUrl(e.target.value)} placeholder="https://api.example.com"
+                    aria-label="Base URL" />
           </div>
           <div className="field">
             <label>API Key（加密存储，不回显）</label>
-            <input className="input" type="password" value={pKey} onChange={(e) => setPKey(e.target.value)} placeholder="sk-..." autoComplete="off" />
+            <input className="input" type="password" value={pKey} onChange={(e) => setPKey(e.target.value)} placeholder="sk-..."
+                    aria-label="API Key" autoComplete="off" />
           </div>
           <button className="btn primary" onClick={() => void addProvider()} disabled={busy}>＋ 添加供应商</button>
         </div>
@@ -372,19 +375,21 @@ export default function ModelsView({ onToast }: Props) {
           <div className="grid2">
             <div className="field">
               <label>所属供应商</label>
-              <select className="select" value={mProvider} onChange={(e) => setMProvider(e.target.value)}>
+              <select className="select" aria-label="所属供应商" value={mProvider} onChange={(e) => setMProvider(e.target.value)}>
                 <option value="">请选择</option>
                 {providers.map((p) => <option key={p.id} value={p.id}>{p.label || p.id.slice(0, 8)}</option>)}
               </select>
             </div>
             <div className="field">
               <label>模型标识（model_key）</label>
-              <input className="input" value={mKey} onChange={(e) => setMKey(e.target.value)} placeholder="如：agnes-3.0-flash" />
+              <input className="input" value={mKey} onChange={(e) => setMKey(e.target.value)} placeholder="如：agnes-3.0-flash"
+                    aria-label="模型标识" />
             </div>
           </div>
           <div className="field">
             <label>显示名称（可选）</label>
-            <input className="input" value={mName} onChange={(e) => setMName(e.target.value)} placeholder="如：Agnes Flash" />
+            <input className="input" value={mName} onChange={(e) => setMName(e.target.value)} placeholder="如：Agnes Flash"
+                    aria-label="模型显示名称" />
           </div>
           <div className="grid2">
             <div className="field">
@@ -397,6 +402,7 @@ export default function ModelsView({ onToast }: Props) {
                 value={mPriceIn}
                 onChange={(e) => setMPriceIn(e.target.value)}
                 placeholder="如：2（留空=不估算成本）"
+                    aria-label="输入单价"
               />
             </div>
             <div className="field">
@@ -409,6 +415,7 @@ export default function ModelsView({ onToast }: Props) {
                 value={mPriceOut}
                 onChange={(e) => setMPriceOut(e.target.value)}
                 placeholder="如：8（留空=不估算成本）"
+                    aria-label="输出单价"
               />
             </div>
           </div>

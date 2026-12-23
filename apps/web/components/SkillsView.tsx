@@ -210,12 +210,14 @@ export default function SkillsView({ onToast }: Props) {
                     maxLength={200}
                     onChange={(e) => setForm((p) => ({ ...p, name: e.target.value }))}
                     placeholder="如：中英翻译"
+                    aria-label="技能名称"
                   />
                 </div>
                 <div className="field">
                   <label>默认模型（可选）</label>
                   <select
                     className="select"
+                    aria-label="默认模型"
                     value={form.model_id}
                     onChange={(e) => setForm((p) => ({ ...p, model_id: e.target.value }))}
                   >
@@ -236,6 +238,7 @@ export default function SkillsView({ onToast }: Props) {
                   value={form.description}
                   onChange={(e) => setForm((p) => ({ ...p, description: e.target.value }))}
                   placeholder="一句话说明这个技能的用途"
+                    aria-label="技能简介"
                 />
               </div>
               <div className="field">
@@ -246,6 +249,7 @@ export default function SkillsView({ onToast }: Props) {
                   value={form.system_prompt}
                   onChange={(e) => setForm((p) => ({ ...p, system_prompt: e.target.value }))}
                   placeholder="描述技能的执行规则……"
+                    aria-label="系统提示词"
                 />
               </div>
               <div className="field">
@@ -255,6 +259,7 @@ export default function SkillsView({ onToast }: Props) {
                   value={form.tool_allowlist}
                   onChange={(e) => setForm((p) => ({ ...p, tool_allowlist: e.target.value }))}
                   placeholder="web_search, kb_retrieve"
+                    aria-label="工具白名单"
                 />
               </div>
               <div className="field">
@@ -296,6 +301,7 @@ export default function SkillsView({ onToast }: Props) {
                       value={ex.title || ""}
                       onChange={(e) => updateExample(idx, { title: e.target.value })}
                       placeholder="场景名称（可选）"
+                    aria-label="示例场景名称"
                     />
                     <input
                       className="input"
@@ -304,6 +310,7 @@ export default function SkillsView({ onToast }: Props) {
                       value={ex.order}
                       onChange={(e) => updateExample(idx, { order: Number(e.target.value) || 0 })}
                       title="注入顺序"
+                      aria-label="示例注入顺序"
                     />
                     <label className="row" style={{ gap: 4, fontSize: 12 }}>
                       <input
@@ -326,6 +333,7 @@ export default function SkillsView({ onToast }: Props) {
                       <textarea
                         className="textarea"
                         rows={2}
+                        aria-label="示例用户输入"
                         value={ex.user}
                         onChange={(e) => updateExample(idx, { user: e.target.value })}
                       />
@@ -335,6 +343,7 @@ export default function SkillsView({ onToast }: Props) {
                       <textarea
                         className="textarea"
                         rows={2}
+                        aria-label="示例助手回答"
                         value={ex.assistant}
                         onChange={(e) => updateExample(idx, { assistant: e.target.value })}
                       />

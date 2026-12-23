@@ -27,6 +27,7 @@ export default function DevicesView({ onToast }: Props) {
   const [busy, setBusy] = useState(false);
   const [revokeTarget, setRevokeTarget] = useState<Device | null>(null);
   const [cleanupOpen, setCleanupOpen] = useState(false);
+  const [filter, setFilter] = useState<"all" | "active" | "revoked">("all");
 
   const reload = useCallback(async () => {
     setDevices(await endpoints.devices());
@@ -66,10 +67,12 @@ export default function DevicesView({ onToast }: Props) {
     }
   };
 
-  const sorted = useMemo(
-    () => [...devices].sort((a, b) => Number(a.revoked) - Number(b.revoked)),
-    [devices],
-  );
+  const sorted = useMemo(() => {
+    const list = [...devices].sort((a, b) => Number(a.revoked) - Number(b.revoked));
+    if (filter === "active") return list.filter((d) => !d.revoked);
+    if (filter === "revoked") return list.filter((d) => d.revoked);
+    return list;
+  }, [devices, filter]);
   const revokedCount = devices.filter((d) => d.revoked).length;
   const activeCount = devices.length - revokedCount;
 
@@ -92,9 +95,29 @@ export default function DevicesView({ onToast }: Props) {
         {!loading && devices.length === 0 && (
           <div className="placeholder">暂无设备记录。使用带设备信息的客户端登录后会出现在这里。</div>
         )}
+        {!loading && devices.length > 0 && sorted.length === 0 && (
+          <div className="placeholder">当前筛选条件下没有设备。</div>
+        )}
         {!loading && devices.length > 0 && (
-          <div className="hint" style={{ marginBottom: 10 }}>
-            有效 {activeCount} 台 · 已吊销 {revokedCount} 台
+          <div className="row" style={{ marginBottom: 10, flexWrap: "wrap" }}>
+            <span className="hint">有效 {activeCount} 台 · 已吊销 {revokedCount} 台</span>
+            <span className="spacer" />
+            <div className="row" role="group" aria-label="筛选设备状态">
+              {([
+                ["all", "全部"],
+                ["active", "有效"],
+                ["revoked", "已吊销"],
+              ] as const).map(([key, label]) => (
+                <button
+                  key={key}
+                  className={`btn sm ${filter === key ? "primary" : ""}`}
+                  onClick={() => setFilter(key)}
+                  aria-pressed={filter === key}
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
           </div>
         )}
         {sorted.map((d) => (

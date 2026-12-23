@@ -123,7 +123,7 @@ export default function ChatView({
           onChange={(e) => onSelectModel(e.target.value || null)}
           title="会话使用的模型（默认按功能绑定/系统默认）"
         >
-          <option value="">默认（按功能绑定）</option>
+          <option value="">默认（按智能体 / 系统绑定）</option>
           {models.map((m) => (
             <option key={m.id} value={m.id}>
               {m.display_name || m.id.slice(0, 8)}
@@ -135,16 +135,10 @@ export default function ChatView({
 
       <div className="messages" ref={listRef}>
         {loading && <div className="status-line">正在加载消息…</div>}
-        {!loading && !conversation && (
-          <div className="empty-chat">
-            <h2>开始一段新对话</h2>
-            <p>在下方输入消息，AllRoad 会调用已配置的模型流式回复；历史会保存在你的自托管中枢里。</p>
-          </div>
-        )}
-        {!loading && conversation && messages.length === 0 && !streaming && (
+        {!loading && (!conversation || (messages.length === 0 && !streaming)) && (
           <div className="empty-chat">
             <h2>有什么可以帮你？</h2>
-            <p>输入问题开始对话，回复会实时流式显示。</p>
+            <p>在下方输入消息开始对话，回复会实时流式显示，历史会保存在你的自托管中枢里。</p>
           </div>
         )}
 

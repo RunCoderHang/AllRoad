@@ -38,6 +38,11 @@ export default function AuthScreen({ onAuthed }: { onAuthed: (user: User) => voi
         setError("密码至少 8 位");
         return;
       }
+      const classes = [/[a-z]/, /[A-Z]/, /[0-9]/, /[^a-zA-Z0-9]/].filter((r) => r.test(password)).length;
+      if (classes < 2) {
+        setError("密码需包含字母、数字、符号中的至少两类");
+        return;
+      }
       if (password !== password2) {
         setError("两次输入的密码不一致");
         return;
@@ -93,7 +98,7 @@ export default function AuthScreen({ onAuthed }: { onAuthed: (user: User) => voi
                 type="password"
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}
-                placeholder={mode === "bootstrap" ? "至少 8 位" : "你的密码"}
+                placeholder={mode === "bootstrap" ? "至少 8 位，字母/数字/符号至少两类" : "你的密码"}
                 autoComplete={mode === "bootstrap" ? "new-password" : "current-password"}
               />
             </div>

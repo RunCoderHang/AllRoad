@@ -99,6 +99,7 @@ export default function App() {
   const [draftAgentId, setDraftAgentId] = useState<string | null>(null);
   const [draftModelId, setDraftModelId] = useState<string | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<Conversation | null>(null);
+  const [exportOpen, setExportOpen] = useState(false);
   const [wsStatus, setWsStatus] = useState<ConnStatus>("offline");
   const [searchOpen, setSearchOpen] = useState(false);
   const [renameTarget, setRenameTarget] = useState<Conversation | null>(null);
@@ -146,6 +147,7 @@ export default function App() {
     setDraftAgentId(null);
     setDraftModelId(null);
     setDeleteTarget(null);
+    setExportOpen(false);
     setView("chat");
     setWsStatus("offline");
     wsStatusRef.current = "offline";
@@ -492,6 +494,54 @@ export default function App() {
     }
   }, [deleteTarget, showToast]);
 
+  const downloadConversation = useCallback(
+    (format: "md" | "json") => {
+      const conv = conversations.find((c) => c.id === activeIdRef.current);
+      if (!conv) return;
+      let content = "";
+      let mime = "text/markdown";
+      let ext = "md";
+      if (format === "json") {
+        content = JSON.stringify(
+          { exported_at: new Date().toISOString(), conversation: conv, messages },
+          null,
+          2,
+        );
+        mime = "application/json";
+        ext = "json";
+      } else {
+        const agentName = conv.agent_id ? agents.find((a) => a.id === conv.agent_id)?.name : null;
+        const lines: string[] = [
+          `# ${conv.title || "新会话"}`,
+          "",
+          `- 会话 ID：${conv.id}`,
+          `- 创建时间：${conv.created_at}`,
+          `- 更新时间：${conv.updated_at}`,
+          ...(agentName ? [`- 智能体：${agentName}`] : []),
+          "",
+        ];
+        for (const m of messages) {
+          const role = m.role === "user" ? "用户" : m.role === "assistant" ? "助手" : m.role;
+          const model = typeof m.metadata?.model === "string" ? `（${m.metadata.model}）` : "";
+          lines.push(`## ${role} · #${m.seq}${role === "助手" ? model : ""}`, "", m.content || "", "");
+        }
+        content = lines.join("\n");
+      }
+      const blob = new Blob([content], { type: `${mime};charset=utf-8` });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = `allroad-${conv.id.slice(0, 8)}.${ext}`;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      URL.revokeObjectURL(url);
+      setExportOpen(false);
+      showToast(`已导出 ${ext.toUpperCase()} 文件`);
+    },
+    [conversations, messages, agents, showToast],
+  );
+
   const openRename = useCallback((c: Conversation | null) => {
     if (!c) return;
     setRenameTarget(c);
@@ -656,6 +706,7 @@ export default function App() {
             onStop={() => void stopGeneration()}
             onRegenerate={(id) => void regenerate(id)}
             onRenameClick={() => openRename(activeConversation)}
+            onExportClick={() => setExportOpen(true)}
             loading={loadingMessages}
             onToast={showToast}
           />
@@ -712,6 +763,34 @@ export default function App() {
             <div className="modal-foot">
               <button className="btn" onClick={() => setRenameTarget(null)}>取消</button>
               <button className="btn primary" onClick={() => void confirmRename()}>保存</button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {exportOpen && activeConversation && (
+        <div className="modal-mask" onMouseDown={(e) => e.target === e.currentTarget && setExportOpen(false)}>
+          <div className="modal" style={{ maxWidth: 420 }} role="dialog" aria-modal="true" aria-label="导出会话">
+            <div className="modal-head">
+              <div className="card-title">导出会话</div>
+            </div>
+            <div className="modal-body">
+              <div className="hint" style={{ marginBottom: 12 }}>
+                导出「{activeConversation.title || "新会话"}」的 {messages.length} 条消息，保存到本地文件。
+              </div>
+              <div className="row" style={{ flexWrap: "wrap" }}>
+                <button className="btn primary" onClick={() => downloadConversation("md")}>
+                  下载 Markdown（.md）
+                </button>
+                <button className="btn" onClick={() => downloadConversation("json")}>
+                  下载 JSON（.json）
+                </button>
+              </div>
+            </div>
+            <div className="modal-foot">
+              <button className="btn" onClick={() => setExportOpen(false)}>
+                取消
+              </button>
             </div>
           </div>
         </div>

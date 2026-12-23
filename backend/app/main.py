@@ -1,5 +1,7 @@
 import asyncio
 import logging
+import time
+import uuid
 from contextlib import asynccontextmanager
 
 from fastapi import FastAPI
@@ -14,6 +16,7 @@ from .errors import (
     ApiError,
     api_error_handler,
     http_exception_handler,
+    set_request_id,
     unhandled_exception_handler,
     validation_error_handler,
 )
@@ -49,6 +52,30 @@ async def lifespan(app: FastAPI):
 
 
 app = FastAPI(title="AllRoad API", version="0.7.0", lifespan=lifespan)
+
+
+@app.middleware("http")
+async def request_context_middleware(request, call_next):  # type: ignore[no-untyped-def]
+    """为每个请求分配/透传 X-Request-ID，并输出结构化访问日志。"""
+    rid = (request.headers.get("x-request-id") or uuid.uuid4().hex[:16])[:64]
+    set_request_id(rid)
+    started = time.perf_counter()
+    try:
+        response = await call_next(request)
+    except Exception:  # noqa: BLE001
+        logger.exception("access rid=%s method=%s path=%s status=500", rid, request.method, request.url.path)
+        raise
+    duration_ms = (time.perf_counter() - started) * 1000
+    response.headers["X-Request-ID"] = rid
+    logger.info(
+        "access rid=%s method=%s path=%s status=%s duration_ms=%.1f",
+        rid,
+        request.method,
+        request.url.path,
+        response.status_code,
+        duration_ms,
+    )
+    return response
 app.add_exception_handler(ApiError, api_error_handler)  # type: ignore[arg-type]
 app.add_exception_handler(RequestValidationError, validation_error_handler)  # type: ignore[arg-type]
 app.add_exception_handler(StarletteHTTPException, http_exception_handler)  # type: ignore[arg-type]

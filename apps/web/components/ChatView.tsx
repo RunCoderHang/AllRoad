@@ -23,6 +23,7 @@ type Props = {
   onStop: () => void;
   onRegenerate: (messageId: string) => void;
   onRenameClick: () => void;
+  onExportClick: () => void;
   loading: boolean;
   onToast: (text: string, error?: boolean) => void;
 };
@@ -42,6 +43,7 @@ export default function ChatView({
   onStop,
   onRegenerate,
   onRenameClick,
+  onExportClick,
   loading,
   onToast,
 }: Props) {
@@ -90,9 +92,14 @@ export default function ChatView({
           {conversation ? conversation.title || "新会话" : "新会话"}
         </div>
         {conversation && (
-          <button className="btn ghost sm" onClick={onRenameClick} title="重命名会话">
-            ✎ 重命名
-          </button>
+          <>
+            <button className="btn ghost sm" onClick={onRenameClick} title="重命名会话">
+              ✎ 重命名
+            </button>
+            <button className="btn ghost sm" onClick={onExportClick} title="导出会话">
+              ⬇ 导出
+            </button>
+          </>
         )}
         <span className="spacer" />
         <label className="hint chat-select-label" style={{ whiteSpace: "nowrap" }}>智能体</label>

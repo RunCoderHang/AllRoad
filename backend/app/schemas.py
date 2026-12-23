@@ -4,11 +4,46 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
+_WEAK_PASSWORDS = {
+    "12345678",
+    "123456789",
+    "password",
+    "password123",
+    "qwerty123",
+    "11111111",
+    "abc12345",
+    "admin123",
+}
+
+
+def validate_password_strength(value: str) -> str:
+    """密码至少 8 位，且包含小写/大写/数字/符号中至少两类，拒绝常见弱密码。"""
+    if len(value) < 8:
+        raise ValueError("密码至少 8 位")
+    if value.lower() in _WEAK_PASSWORDS or len(set(value)) == 1:
+        raise ValueError("密码过于简单，请使用更复杂的密码")
+    classes = sum(
+        [
+            any(c.islower() for c in value),
+            any(c.isupper() for c in value),
+            any(c.isdigit() for c in value),
+            any(not c.isalnum() for c in value),
+        ]
+    )
+    if classes < 2:
+        raise ValueError("密码需包含字母、数字、符号中的至少两类")
+    return value
+
 
 class BootstrapRequest(BaseModel):
     username: str = Field(min_length=1, max_length=255)
     password: str = Field(min_length=8)
     token_mode: Literal["bearer", "cookie"] = "bearer"
+
+    @field_validator("password")
+    @classmethod
+    def _check_password(cls, v: str) -> str:
+        return validate_password_strength(v)
 
 
 class LoginRequest(BaseModel):
@@ -37,6 +72,11 @@ class LogoutRequest(BaseModel):
 class ChangePasswordRequest(BaseModel):
     current_password: str
     new_password: str = Field(min_length=8)
+
+    @field_validator("new_password")
+    @classmethod
+    def _check_new_password(cls, v: str) -> str:
+        return validate_password_strength(v)
 
 
 class TokenPair(BaseModel):

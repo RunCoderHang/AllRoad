@@ -1,0 +1,9 @@
+[Unit]
+Description=AllRoad database backup (pg_dump)
+After=docker.service
+Wants=docker.service
+
+[Service]
+Type=oneshot
+ExecStart=/data/opencode-workspace/AllRoad/deploy/backup-db.sh
+Nice=10

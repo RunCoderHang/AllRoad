@@ -27,10 +27,24 @@ const PREFER_SERVER_MESSAGE = new Set([
   "CANCEL_NOT_ALLOWED",
 ]);
 
+function requestIdOf(err: ApiError): string | null {
+  const d = err.details;
+  if (d && typeof d === "object" && "request_id" in (d as Record<string, unknown>)) {
+    const rid = (d as Record<string, unknown>).request_id;
+    if (typeof rid === "string" && rid) return rid;
+  }
+  return null;
+}
+
 export function errorMessage(err: unknown, fallback = "操作失败，请稍后重试"): string {
   if (err instanceof ApiError) {
     if (PREFER_SERVER_MESSAGE.has(err.code) && err.message) return err.message;
-    return CODE_MESSAGES[err.code] || err.message || fallback;
+    const base = CODE_MESSAGES[err.code] || err.message || fallback;
+    const rid = requestIdOf(err);
+    if (rid && ["INTERNAL_ERROR", "SERVICE_UNAVAILABLE", "HTTP_500"].includes(err.code)) {
+      return `${base}（请求 ID：${rid}）`;
+    }
+    return base;
   }
   if (err instanceof Error && err.message) return err.message;
   return fallback;

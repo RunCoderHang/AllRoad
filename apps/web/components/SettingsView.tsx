@@ -1,7 +1,8 @@
 "use client";
 
 import { useState } from "react";
-import { ApiError, clearTokens, endpoints, type User } from "@/lib/api";
+import { clearTokens, endpoints, type User } from "@/lib/api";
+import { errorMessage } from "@/lib/errors";
 
 type Props = {
   user: User;
@@ -25,6 +26,11 @@ export default function SettingsView({ user, theme, onTheme, onLogout, onToast }
       setError("新密码至少 8 位");
       return;
     }
+    const classes = [/[a-z]/, /[A-Z]/, /[0-9]/, /[^a-zA-Z0-9]/].filter((r) => r.test(next)).length;
+    if (classes < 2) {
+      setError("新密码需包含字母、数字、符号中的至少两类");
+      return;
+    }
     if (next !== confirm) {
       setError("两次输入的新密码不一致");
       return;
@@ -36,7 +42,7 @@ export default function SettingsView({ user, theme, onTheme, onLogout, onToast }
       clearTokens();
       onLogout();
     } catch (err) {
-      setError(err instanceof ApiError ? err.message : "修改失败");
+      setError(errorMessage(err, "修改失败"));
     } finally {
       setBusy(false);
     }
@@ -69,7 +75,7 @@ export default function SettingsView({ user, theme, onTheme, onLogout, onToast }
             </div>
             <div className="grid2">
               <div className="field">
-                <label>新密码（至少 8 位）</label>
+                <label>新密码（至少 8 位，字母/数字/符号至少两类）</label>
                 <input className="input" type="password" value={next} onChange={(e) => setNext(e.target.value)} autoComplete="new-password" />
               </div>
               <div className="field">

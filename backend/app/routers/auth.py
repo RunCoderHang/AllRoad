@@ -18,6 +18,7 @@ from ..models import (
     Session,
     User,
 )
+from ..redis_client import get_redis
 from ..schemas import (
     BootstrapRequest,
     ChangePasswordRequest,
@@ -45,6 +46,36 @@ _COOKIE_NAME = "allroad_refresh"
 _COOKIE_PATH = "/v1/auth"
 _CSRF_HEADER = "x-requested-with"
 _CSRF_VALUE = "allroad-web"
+_LOGIN_FAIL_LIMIT = 5
+_LOGIN_FAIL_WINDOW = 900  # 秒
+
+
+def _login_fail_key(username: str) -> str:
+    return f"allroad:login:fail:{username.strip().lower()}"
+
+
+async def _is_login_locked(username: str) -> bool:
+    try:
+        raw = await get_redis().get(_login_fail_key(username))
+        return int(raw or 0) >= _LOGIN_FAIL_LIMIT
+    except Exception:  # noqa: BLE001
+        return False
+
+
+async def _record_login_failure(username: str) -> None:
+    try:
+        key = _login_fail_key(username)
+        await get_redis().incr(key)
+        await get_redis().expire(key, _LOGIN_FAIL_WINDOW)
+    except Exception:  # noqa: BLE001
+        pass
+
+
+async def _clear_login_failures(username: str) -> None:
+    try:
+        await get_redis().delete(_login_fail_key(username))
+    except Exception:  # noqa: BLE001
+        pass
 
 
 def _set_refresh_cookie(response: Response, token: str, ttl_days: int) -> None:
@@ -168,9 +199,13 @@ async def bootstrap(
 
 @router.post("/auth/login", response_model=TokenPair)
 async def login(body: LoginRequest, response: Response, db: AsyncSession = Depends(get_db)) -> TokenPair:
+    if await _is_login_locked(body.username):
+        raise ApiError("RATE_LIMITED", 429, "登录失败次数过多，请 15 分钟后再试")
     user = await db.scalar(select(User).where(User.username == body.username))
     if user is None or user.status != "active" or not verify_password(user.password_hash, body.password):
+        await _record_login_failure(body.username)
         raise ApiError("AUTH_INVALID_CREDENTIALS", 401, "用户名或密码错误")
+    await _clear_login_failures(body.username)
     tokens = await _issue_tokens(db, user, body.remember_me, body.device_name, body.platform)
     if body.token_mode == "cookie":
         _set_refresh_cookie(response, tokens.refresh_token or "", _ttl_days(body.remember_me))

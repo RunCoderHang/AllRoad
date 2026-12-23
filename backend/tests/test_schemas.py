@@ -28,15 +28,24 @@ def test_login_request_requires_device_pair() -> None:
         LoginRequest(username="allroad", password="password123", platform="web")
 
 
-def test_bootstrap_password_min_length() -> None:
+def test_bootstrap_password_min_length_and_strength() -> None:
     with pytest.raises(ValidationError):
         BootstrapRequest(username="allroad", password="short")
-    assert BootstrapRequest(username="allroad", password="12345678").password == "12345678"
+    with pytest.raises(ValidationError):
+        BootstrapRequest(username="allroad", password="12345678")
+    with pytest.raises(ValidationError):
+        BootstrapRequest(username="allroad", password="abcdefgh")
+    assert BootstrapRequest(username="allroad", password="Allroad-2026").password == "Allroad-2026"
+    assert BootstrapRequest(username="allroad", password="allroad-test-pass").password == "allroad-test-pass"
 
 
-def test_change_password_new_password_min_length() -> None:
+def test_change_password_new_password_min_length_and_strength() -> None:
     with pytest.raises(ValidationError):
         ChangePasswordRequest(current_password="old-password", new_password="1234567")
+    with pytest.raises(ValidationError):
+        ChangePasswordRequest(current_password="old-password", new_password="12345678")
+    req = ChangePasswordRequest(current_password="old-password", new_password="NewPass-2026")
+    assert req.new_password == "NewPass-2026"
 
 
 def test_login_request_token_mode_default_and_cookie() -> None:

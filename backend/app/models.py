@@ -9,7 +9,6 @@ from sqlalchemy import (
     ForeignKey,
     Integer,
     Numeric,
-    SmallInteger,
     String,
     UniqueConstraint,
     func,
@@ -26,7 +25,6 @@ class Base(DeclarativeBase):
 USER_STATUS = ENUM("active", "disabled", name="user_status", create_type=False)
 DEVICE_PLATFORM = ENUM("web", "cli", "ios", "macos", name="device_platform", create_type=False)
 MESSAGE_ROLE = ENUM("user", "assistant", "system", "tool", name="message_role", create_type=False)
-TASK_STATUS = ENUM("queued", "running", "succeeded", "failed", "canceled", name="task_status", create_type=False)
 CONNECTOR_TYPE = ENUM("ragflow", "dify", "fastgpt", "qanything", "custom", name="connector_type", create_type=False)
 
 
@@ -441,22 +439,55 @@ class UserAgentFavorite(Base):
     )
 
 
-class Task(Base):
-    __tablename__ = "tasks"
+class ScheduledTask(Base):
+    __tablename__ = "scheduled_tasks"
 
     id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
     user_id: Mapped[uuid.UUID] = mapped_column(
         UUID(as_uuid=True), ForeignKey("users.id", ondelete="CASCADE"), nullable=False
     )
-    conversation_id: Mapped[uuid.UUID | None] = mapped_column(
-        UUID(as_uuid=True), ForeignKey("conversations.id", ondelete="SET NULL"), nullable=True
+    name: Mapped[str] = mapped_column(String(120), nullable=False)
+    agent_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("agents.id", ondelete="SET NULL"), nullable=True
     )
-    status: Mapped[str] = mapped_column(TASK_STATUS, nullable=False, default="queued")
-    progress: Mapped[int] = mapped_column(SmallInteger, nullable=False, default=0)
-    result: Mapped[dict | None] = mapped_column(JSONB, nullable=True)
+    model_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True), nullable=True)
+    prompt: Mapped[str] = mapped_column(String, nullable=False)
+    schedule_kind: Mapped[str] = mapped_column(String(16), nullable=False, default="daily")
+    interval_minutes: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    time_of_day: Mapped[str | None] = mapped_column(String(5), nullable=True)
+    weekdays: Mapped[list] = mapped_column(JSONB, nullable=False, default=list)
+    cron_expr: Mapped[str | None] = mapped_column(String(120), nullable=True)
+    timezone: Mapped[str] = mapped_column(String(64), nullable=False, default="Asia/Shanghai")
+    enabled: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
+    next_run_at: Mapped[datetime.datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    last_run_at: Mapped[datetime.datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    last_status: Mapped[str | None] = mapped_column(String(16), nullable=True)
+    last_error: Mapped[str | None] = mapped_column(String, nullable=True)
     created_at: Mapped[datetime.datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now(), nullable=False
     )
     updated_at: Mapped[datetime.datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now(), nullable=False
     )
+
+
+class TaskRun(Base):
+    __tablename__ = "task_runs"
+
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    task_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("scheduled_tasks.id", ondelete="CASCADE"), nullable=False
+    )
+    user_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("users.id", ondelete="CASCADE"), nullable=False
+    )
+    conversation_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("conversations.id", ondelete="SET NULL"), nullable=True
+    )
+    status: Mapped[str] = mapped_column(String(16), nullable=False, default="running")
+    result: Mapped[dict | None] = mapped_column(JSONB, nullable=True)
+    error: Mapped[str | None] = mapped_column(String, nullable=True)
+    started_at: Mapped[datetime.datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), nullable=False
+    )
+    finished_at: Mapped[datetime.datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)

@@ -24,6 +24,7 @@ from .outbox import outbox_relay_loop
 from .redis_client import get_redis
 from .routers import (
     agents,
+    ai,
     auth,
     conversations,
     devices,
@@ -37,6 +38,7 @@ from .routers import (
     tools,
     usage,
 )
+from .scheduler import scheduler_loop
 
 _settings = get_settings()
 logger = logging.getLogger("allroad")
@@ -52,15 +54,18 @@ async def lifespan(app: FastAPI):
     _configure_logging()
     stop = asyncio.Event()
     relay_task = asyncio.create_task(outbox_relay_loop(stop))
+    sched_task = asyncio.create_task(scheduler_loop(stop))
     try:
         yield
     finally:
         stop.set()
         relay_task.cancel()
-        try:
-            await relay_task
-        except asyncio.CancelledError:
-            pass
+        sched_task.cancel()
+        for t in (relay_task, sched_task):
+            try:
+                await t
+            except asyncio.CancelledError:
+                pass
         await engine.dispose()
         await get_redis().aclose()
 
@@ -96,6 +101,7 @@ app.add_exception_handler(StarletteHTTPException, http_exception_handler)  # typ
 app.add_exception_handler(Exception, unhandled_exception_handler)
 app.include_router(auth.router)
 app.include_router(agents.router)
+app.include_router(ai.router)
 app.include_router(skills.router)
 app.include_router(devices.router)
 app.include_router(kb.router)

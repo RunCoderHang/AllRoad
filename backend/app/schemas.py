@@ -581,6 +581,25 @@ class McpTestOut(BaseModel):
     error: str | None = None
 
 
+# ---------------- AI 辅助（表单内容优化） ----------------
+
+
+_AI_OPTIMIZE_KIND = Literal["agent_intro", "agent_prompt", "skill_intro", "skill_prompt"]
+
+
+class AiOptimizeRequest(BaseModel):
+    kind: _AI_OPTIMIZE_KIND
+    name: str = Field(default="", max_length=200)
+    current_text: str = Field(default="", max_length=20000)
+    description: str = Field(default="", max_length=1000)
+    model_id: uuid.UUID | None = None
+
+
+class AiOptimizeOut(BaseModel):
+    text: str
+    model: str
+
+
 # ---------------- Knowledge Base（外部知识库连接器） ----------------
 
 
@@ -704,33 +723,98 @@ class UsageResponse(UsageSummaryOut):
     budget_status: Literal["unset", "ok", "warning", "exceeded"] = "unset"
 
 
-# ---------------- Tasks（长任务） ----------------
+# ---------------- Tasks（定时任务） ----------------
 
 
-_TASK_STATUS = Literal["queued", "running", "succeeded", "failed", "canceled"]
+_SCHEDULE_KIND = Literal["interval", "daily", "weekly", "cron"]
+_TASK_RUN_STATUS = Literal["running", "succeeded", "failed", "canceled"]
 
 
-class TaskCreateRequest(BaseModel):
+class ScheduledTaskCreate(BaseModel):
+    name: str = Field(min_length=1, max_length=80)
     prompt: str = Field(min_length=1, max_length=20000)
-    title: str | None = Field(default=None, max_length=80)
     agent_id: uuid.UUID | None = None
     model_id: uuid.UUID | None = None
+    schedule_kind: _SCHEDULE_KIND = "daily"
+    interval_minutes: int | None = Field(default=None, ge=5, le=10080)
+    time_of_day: str | None = Field(default=None, max_length=5)
+    weekdays: list[int] = Field(default_factory=list)
+    cron_expr: str | None = Field(default=None, max_length=120)
+    timezone: str = Field(default="Asia/Shanghai", max_length=64)
+    enabled: bool = True
+
+    @field_validator("name")
+    @classmethod
+    def _task_name_not_blank(cls, v: str) -> str:
+        if not v.strip():
+            raise ValueError("任务名称不能为空")
+        return v.strip()
 
     @field_validator("prompt")
     @classmethod
-    def _non_blank(cls, v: str) -> str:
+    def _task_prompt_not_blank(cls, v: str) -> str:
         if not v.strip():
             raise ValueError("任务提示词不能为空")
         return v
 
+    @model_validator(mode="after")
+    def _check_schedule(self) -> "ScheduledTaskCreate":
+        if self.schedule_kind == "interval" and not self.interval_minutes:
+            raise ValueError("按间隔调度需要提供 interval_minutes")
+        if self.schedule_kind in ("daily", "weekly") and not self.time_of_day:
+            self.time_of_day = "09:00"
+        if self.schedule_kind == "weekly" and not self.weekdays:
+            raise ValueError("每周任务至少选择一天（1=周一 … 7=周日）")
+        if self.schedule_kind == "cron" and not (self.cron_expr or "").strip():
+            raise ValueError("Cron 调度需要提供 cron_expr")
+        return self
 
-class TaskOut(BaseModel):
+
+class ScheduledTaskPatch(BaseModel):
+    name: str | None = Field(default=None, min_length=1, max_length=80)
+    prompt: str | None = Field(default=None, min_length=1, max_length=20000)
+    agent_id: uuid.UUID | None = None
+    model_id: uuid.UUID | None = None
+    schedule_kind: _SCHEDULE_KIND | None = None
+    interval_minutes: int | None = Field(default=None, ge=5, le=10080)
+    time_of_day: str | None = Field(default=None, max_length=5)
+    weekdays: list[int] | None = None
+    cron_expr: str | None = Field(default=None, max_length=120)
+    timezone: str | None = Field(default=None, max_length=64)
+    enabled: bool | None = None
+
+
+class ScheduledTaskOut(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
     id: uuid.UUID
-    conversation_id: uuid.UUID | None = None
-    status: _TASK_STATUS
-    progress: int = Field(ge=0, le=100)
-    result: dict | None = None
+    name: str
+    prompt: str
+    agent_id: uuid.UUID | None = None
+    model_id: uuid.UUID | None = None
+    schedule_kind: _SCHEDULE_KIND
+    interval_minutes: int | None = None
+    time_of_day: str | None = None
+    weekdays: list[int] = Field(default_factory=list)
+    cron_expr: str | None = None
+    timezone: str
+    enabled: bool
+    next_run_at: datetime.datetime | None = None
+    last_run_at: datetime.datetime | None = None
+    last_status: str | None = None
+    last_error: str | None = None
     created_at: datetime.datetime
     updated_at: datetime.datetime
+
+
+class TaskRunOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: uuid.UUID
+    task_id: uuid.UUID
+    conversation_id: uuid.UUID | None = None
+    status: _TASK_RUN_STATUS
+    result: dict | None = None
+    error: str | None = None
+    started_at: datetime.datetime
+    finished_at: datetime.datetime | None = None

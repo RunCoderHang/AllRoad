@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
+import AiOptimizeButton from "./AiOptimizeButton";
 import ConfirmDialog from "./ConfirmDialog";
 import {
   endpoints,
@@ -232,24 +233,45 @@ export default function SkillsView({ onToast }: Props) {
                 </div>
               </div>
               <div className="field">
-                <label>简介</label>
+                <div className="row" style={{ marginBottom: 6 }}>
+                  <label style={{ marginBottom: 0 }}>简介</label>
+                  <span className="spacer" />
+                  <AiOptimizeButton
+                    kind="skill_intro"
+                    name={form.name}
+                    currentText={form.description}
+                    onApply={(t) => setForm((p) => ({ ...p, description: t }))}
+                    onToast={onToast}
+                  />
+                </div>
                 <input
                   className="input"
                   value={form.description}
                   onChange={(e) => setForm((p) => ({ ...p, description: e.target.value }))}
                   placeholder="一句话说明这个技能的用途"
-                    aria-label="技能简介"
+                  aria-label="技能简介"
                 />
               </div>
               <div className="field">
-                <label>系统提示词 *</label>
+                <div className="row" style={{ marginBottom: 6 }}>
+                  <label style={{ marginBottom: 0 }}>系统提示词 *</label>
+                  <span className="spacer" />
+                  <AiOptimizeButton
+                    kind="skill_prompt"
+                    name={form.name}
+                    currentText={form.system_prompt}
+                    description={form.description}
+                    onApply={(t) => setForm((p) => ({ ...p, system_prompt: t }))}
+                    onToast={onToast}
+                  />
+                </div>
                 <textarea
                   className="textarea"
                   rows={5}
                   value={form.system_prompt}
                   onChange={(e) => setForm((p) => ({ ...p, system_prompt: e.target.value }))}
                   placeholder="描述技能的执行规则……"
-                    aria-label="系统提示词"
+                  aria-label="系统提示词"
                 />
               </div>
               <div className="field">

@@ -365,6 +365,7 @@ export default function App() {
   const send = useCallback(
     async (text: string) => {
       let convId = activeIdRef.current;
+      let createdNew = false;
       try {
         if (!convId) {
           const c = await endpoints.createConversation({
@@ -372,6 +373,7 @@ export default function App() {
             model_id: draftModelId,
           });
           convId = c.id;
+          createdNew = true;
           setConversations((prev) => [c, ...prev]);
           setActiveId(c.id);
           activeIdRef.current = c.id;
@@ -385,6 +387,10 @@ export default function App() {
         setMessages((prev) =>
           prev.some((m) => m.id === msg.id) ? prev : [...prev, msg].sort((a, b) => a.seq - b.seq),
         );
+        if (createdNew) {
+          // 首条消息已触发后端自动命名，立即刷新会话列表确保标题同步（WS 未连接时也生效）
+          void loadConversations(null);
+        }
         if (wsStatusRef.current !== "connected") {
           setTimeout(() => {
             if (activeIdRef.current === convId) void refreshMessages(convId as string);
@@ -395,7 +401,7 @@ export default function App() {
         showToast(errorMessage(e, "发送失败"), true);
       }
     },
-    [showToast, refreshMessages, draftAgentId, draftModelId],
+    [showToast, refreshMessages, draftAgentId, draftModelId, loadConversations],
   );
 
   const regenerate = useCallback(

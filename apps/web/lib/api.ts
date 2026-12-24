@@ -214,14 +214,49 @@ export type UsageResponse = UsageSummary & {
   today_cost?: number;
   budget_status?: BudgetStatus;
 };
-export type Task = {
+export type ScheduleKind = "interval" | "daily" | "weekly" | "cron";
+export type ScheduledTask = {
   id: string;
-  conversation_id: string | null;
-  status: "queued" | "running" | "succeeded" | "failed" | "canceled";
-  progress: number;
-  result: Record<string, unknown> | null;
+  name: string;
+  prompt: string;
+  agent_id: string | null;
+  model_id: string | null;
+  schedule_kind: ScheduleKind;
+  interval_minutes: number | null;
+  time_of_day: string | null;
+  weekdays: number[];
+  cron_expr: string | null;
+  timezone: string;
+  enabled: boolean;
+  next_run_at: string | null;
+  last_run_at: string | null;
+  last_status: "running" | "succeeded" | "failed" | "canceled" | null;
+  last_error: string | null;
   created_at: string;
   updated_at: string;
+};
+export type ScheduledTaskInput = {
+  name?: string;
+  prompt?: string;
+  agent_id?: string | null;
+  model_id?: string | null;
+  schedule_kind?: ScheduleKind;
+  interval_minutes?: number | null;
+  time_of_day?: string | null;
+  weekdays?: number[];
+  cron_expr?: string | null;
+  timezone?: string;
+  enabled?: boolean;
+};
+export type TaskRun = {
+  id: string;
+  task_id: string;
+  conversation_id: string | null;
+  status: "running" | "succeeded" | "failed" | "canceled";
+  result: Record<string, unknown> | null;
+  error: string | null;
+  started_at: string;
+  finished_at: string | null;
 };
 
 export class ApiError extends Error {
@@ -655,16 +690,13 @@ export const endpoints = {
       body: { query, top_k },
     }),
   kbRetrievals: () => api<KBRetrievalRecord[]>("/v1/kb/retrievals"),
-  createTask: (body: { prompt: string; title?: string; agent_id?: string | null; model_id?: string | null }) =>
-    api<Task>("/v1/tasks", { method: "POST", body }),
-  tasks: async (params?: { cursor?: string | null; limit?: number; status?: string }) => {
-    const qs = new URLSearchParams();
-    if (params?.limit) qs.set("limit", String(params.limit));
-    if (params?.status) qs.set("status", params.status);
-    if (params?.cursor) qs.set("cursor", params.cursor);
-    const suffix = qs.toString() ? `?${qs.toString()}` : "";
-    const { data, headers } = await apiWithMeta<Task[]>(`/v1/tasks${suffix}`);
-    return { items: data, nextCursor: headers.get("X-Next-Cursor") };
-  },
-  cancelTask: (id: string) => api<Task>(`/v1/tasks/${id}/cancel`, { method: "POST" }),
+  aiOptimize: (body: { kind: "agent_intro" | "agent_prompt" | "skill_intro" | "skill_prompt"; name?: string; current_text?: string; description?: string; model_id?: string | null }) =>
+    api<{ text: string; model: string }>("/v1/ai/optimize", { method: "POST", body }),
+  tasks: () => api<ScheduledTask[]>("/v1/tasks"),
+  createTask: (body: ScheduledTaskInput) => api<ScheduledTask>("/v1/tasks", { method: "POST", body }),
+  patchTask: (id: string, body: ScheduledTaskInput) =>
+    api<ScheduledTask>(`/v1/tasks/${id}`, { method: "PATCH", body }),
+  deleteTask: (id: string) => api<void>(`/v1/tasks/${id}`, { method: "DELETE" }),
+  runTask: (id: string) => api<TaskRun>(`/v1/tasks/${id}/run`, { method: "POST", body: {} }),
+  taskRuns: (id: string) => api<TaskRun[]>(`/v1/tasks/${id}/runs`),
 };

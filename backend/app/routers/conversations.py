@@ -24,6 +24,7 @@ from ..schemas import (
     SendMessageRequest,
     UpdateConversationRequest,
 )
+from ..title_service import generate_conversation_title
 
 router = APIRouter(prefix="/v1")
 
@@ -378,6 +379,15 @@ async def send_message(
     except Exception:  # noqa: BLE001
         pass
     background_tasks.add_task(run_agent_turn, user_id=user.id, conversation_id=id)
+    if title_envelope is not None and max_seq == 0 and conv.title:
+        # 首条消息已用原文兜底命名，后台再尝试用模型生成更精炼的标题（不改用户手动重命名）
+        background_tasks.add_task(
+            generate_conversation_title,
+            user_id=user.id,
+            conversation_id=id,
+            content=body.content,
+            base_title=conv.title,
+        )
     return out
 
 

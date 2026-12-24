@@ -132,6 +132,7 @@ export type UsageSummary = {
   completion_tokens: number;
   cost: number;
 };
+export type ToolInfo = { name: string; description: string; parameters: Record<string, unknown> };
 export type KBConnector = {
   id: string;
   name: string;
@@ -603,6 +604,7 @@ export const endpoints = {
     return api<UsageResponse>(`/v1/usage${suffix}`);
   },
 
+  tools: () => api<ToolInfo[]>("/v1/tools"),
   kbConnectors: () => api<KBConnector[]>("/v1/kb/connectors"),
   createKbConnector: (body: KBConnectorInput) => api<KBConnector>("/v1/kb/connectors", { method: "POST", body }),
   patchKbConnector: (id: string, body: KBConnectorInput) => api<KBConnector>(`/v1/kb/connectors/${id}`, { method: "PATCH", body }),

@@ -32,15 +32,18 @@ class ChatChunk:
     prompt_tokens: int | None = None
     completion_tokens: int | None = None
     finish_reason: str | None = None
+    # OpenAI 流式工具调用分片：{"index", "id", "name", "arguments"}（name/arguments 可能为增量）
+    tool_calls: list[dict[str, Any]] | None = None
 
 
 class ChatProvider(Protocol):
     def stream_chat(
         self,
-        messages: list[dict[str, str]],
+        messages: list[dict[str, Any]],
         *,
         model: str,
         temperature: float | None = None,
+        tools: list[dict[str, Any]] | None = None,
     ) -> AsyncIterator[ChatChunk]: ...
 
 
@@ -69,6 +72,7 @@ def parse_sse_line(line: str) -> ChatChunk | _Done | None:
 
     delta_text = ""
     finish_reason: str | None = None
+    tool_calls: list[dict[str, Any]] | None = None
     choices = obj.get("choices")
     if isinstance(choices, list) and choices:
         first = choices[0] if isinstance(choices[0], dict) else {}
@@ -77,6 +81,24 @@ def parse_sse_line(line: str) -> ChatChunk | _Done | None:
         content = delta.get("content")
         if isinstance(content, str):
             delta_text = content
+        raw_calls = delta.get("tool_calls")
+        if isinstance(raw_calls, list) and raw_calls:
+            tool_calls = []
+            for item in raw_calls:
+                if not isinstance(item, dict):
+                    continue
+                raw_fn = item.get("function")
+                fn: dict[str, Any] = raw_fn if isinstance(raw_fn, dict) else {}
+                tool_calls.append(
+                    {
+                        "index": int(item.get("index") or 0),
+                        "id": item.get("id") if isinstance(item.get("id"), str) else None,
+                        "name": fn.get("name") if isinstance(fn.get("name"), str) else None,
+                        "arguments": fn.get("arguments") if isinstance(fn.get("arguments"), str) else None,
+                    }
+                )
+            if not tool_calls:
+                tool_calls = None
         fr = first.get("finish_reason")
         if isinstance(fr, str):
             finish_reason = fr
@@ -90,13 +112,20 @@ def parse_sse_line(line: str) -> ChatChunk | _Done | None:
         if isinstance(usage.get("completion_tokens"), int):
             completion_tokens = usage["completion_tokens"]
 
-    if not delta_text and finish_reason is None and prompt_tokens is None and completion_tokens is None:
+    if (
+        not delta_text
+        and not tool_calls
+        and finish_reason is None
+        and prompt_tokens is None
+        and completion_tokens is None
+    ):
         return None
     return ChatChunk(
         delta=delta_text,
         prompt_tokens=prompt_tokens,
         completion_tokens=completion_tokens,
         finish_reason=finish_reason,
+        tool_calls=tool_calls,
     )
 
 
@@ -139,10 +168,11 @@ class OpenAICompatProvider:
 
     async def stream_chat(
         self,
-        messages: list[dict[str, str]],
+        messages: list[dict[str, Any]],
         *,
         model: str,
         temperature: float | None = None,
+        tools: list[dict[str, Any]] | None = None,
     ) -> AsyncIterator[ChatChunk]:
         payload: dict = {
             "model": model,
@@ -152,6 +182,9 @@ class OpenAICompatProvider:
         }
         if temperature is not None:
             payload["temperature"] = temperature
+        if tools:
+            payload["tools"] = tools
+            payload["tool_choice"] = "auto"
         headers = {
             "Authorization": f"Bearer {self._api_key}",
             "Content-Type": "application/json",
@@ -191,10 +224,11 @@ class FakeProvider:
 
     async def stream_chat(
         self,
-        messages: list[dict[str, str]],
+        messages: list[dict[str, Any]],
         *,
         model: str,
         temperature: float | None = None,
+        tools: list[dict[str, Any]] | None = None,
     ) -> AsyncIterator[ChatChunk]:
         last_user = ""
         for m in reversed(messages):

@@ -10,6 +10,7 @@ import {
   type AvailableModel,
   type KBConnector,
   type Skill,
+  type ToolInfo,
 } from "@/lib/api";
 import { errorMessage } from "@/lib/errors";
 
@@ -29,7 +30,7 @@ type FormState = {
   skill_ids: string[];
   kb_connector_ids: string[];
   temperature: string;
-  tool_allowlist: string;
+  tool_allowlist: string[];
   enabled: boolean;
   examples: AgentExample[];
 };
@@ -45,7 +46,7 @@ const EMPTY_FORM: FormState = {
   skill_ids: [],
   kb_connector_ids: [],
   temperature: "",
-  tool_allowlist: "",
+  tool_allowlist: [],
   enabled: true,
   examples: [],
 };
@@ -56,6 +57,7 @@ export default function AgentsView({ onToast, onStartChat }: Props) {
   const [skills, setSkills] = useState<Skill[]>([]);
   const [models, setModels] = useState<AvailableModel[]>([]);
   const [kbConnectors, setKbConnectors] = useState<KBConnector[]>([]);
+  const [tools, setTools] = useState<ToolInfo[]>([]);
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
   const [q, setQ] = useState("");
@@ -65,14 +67,16 @@ export default function AgentsView({ onToast, onStartChat }: Props) {
   const [form, setForm] = useState<FormState>(EMPTY_FORM);
 
   const reload = useCallback(async () => {
-    const [list, favs, sks, ms, kbs] = await Promise.all([
+    const [list, favs, sks, ms, kbs, tls] = await Promise.all([
       endpoints.agents(),
       endpoints.agents({ favorite: true }),
       endpoints.skills(),
       endpoints.availableModels(),
       endpoints.kbConnectors(),
+      endpoints.tools(),
     ]);
     setKbConnectors(kbs);
+    setTools(tls);
     setAgents(list);
     setFavIds(new Set(favs.map((a) => a.id)));
     setSkills(sks);
@@ -131,7 +135,7 @@ export default function AgentsView({ onToast, onStartChat }: Props) {
       skill_ids: [...a.skill_ids],
       kb_connector_ids: [...(a.kb_connector_ids || [])],
       temperature: temp,
-      tool_allowlist: (a.tool_allowlist || []).join(", "),
+      tool_allowlist: [...(a.tool_allowlist || [])],
       enabled: a.enabled,
       examples: (a.examples || []).map((e) => ({ ...e, order: e.order ?? 0, enabled: e.enabled !== false })),
     });
@@ -162,7 +166,7 @@ export default function AgentsView({ onToast, onStartChat }: Props) {
         tone: form.tone.trim() || null,
         opening: form.opening.trim() || null,
         examples,
-        tool_allowlist: form.tool_allowlist.split(",").map((s) => s.trim()).filter(Boolean),
+        tool_allowlist: form.tool_allowlist,
         default_model_id: form.default_model_id || null,
         params: form.temperature.trim() !== "" && !Number.isNaN(tempNum) ? { temperature: tempNum } : {},
         skill_ids: form.skill_ids,
@@ -460,14 +464,31 @@ export default function AgentsView({ onToast, onStartChat }: Props) {
                 )}
               </div>
               <div className="field">
-                <label>工具白名单（逗号分隔，留空=不允许工具）</label>
-                <input
-                  className="input"
-                  value={form.tool_allowlist}
-                  onChange={(e) => setForm((p) => ({ ...p, tool_allowlist: e.target.value }))}
-                  placeholder="web_search, kb_retrieve"
-                    aria-label="工具白名单"
-                />
+                <label>可用工具（勾选后模型可在对话中调用，不勾选=不允许工具）</label>
+                {tools.length === 0 ? (
+                  <span className="hint">暂无可用工具。</span>
+                ) : (
+                  <div className="check-list">
+                    {tools.map((t) => (
+                      <label key={t.name} title={t.description}>
+                        <input
+                          type="checkbox"
+                          checked={form.tool_allowlist.includes(t.name)}
+                          onChange={(e) =>
+                            setForm((p) => ({
+                              ...p,
+                              tool_allowlist: e.target.checked
+                                ? [...p.tool_allowlist, t.name]
+                                : p.tool_allowlist.filter((n) => n !== t.name),
+                            }))
+                          }
+                        />
+                        <code style={{ fontSize: 12 }}>{t.name}</code>
+                        <span className="hint" style={{ fontSize: 11 }}>{t.description.slice(0, 24)}…</span>
+                      </label>
+                    ))}
+                  </div>
+                )}
               </div>
               <div className="field">
                 <label className="row" style={{ gap: 6 }}>

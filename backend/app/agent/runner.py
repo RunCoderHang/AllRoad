@@ -7,6 +7,7 @@
 """
 import asyncio
 import datetime
+import json
 import logging
 import uuid
 from collections.abc import Awaitable, Callable
@@ -22,11 +23,12 @@ from ..db import SessionLocal
 from ..deps import set_rls_user
 from ..events import append_event, make_envelope, mark_delivered, publish_event
 from ..kb_service import build_kb_context
-from ..models import Conversation, Message, Model, ModelAttempt, UsageRecord, User
+from ..models import Conversation, Message, Model, ModelAttempt, ToolRun, UsageRecord, User
 from ..redis_client import get_redis
 from .context import DEFAULT_SYSTEM_PROMPT, build_agent_system_prompt, build_context
 from .model_router import resolve_model_chain
 from .providers import ChatProvider, ProviderError
+from .tools import ToolContext, execute_tool, openai_tool_specs
 
 logger = logging.getLogger("allroad")
 
@@ -41,6 +43,7 @@ class AgentState(TypedDict, total=False):
     model: str
     model_id: str | None
     attempt_records: list[dict[str, Any]]
+    tool_records: list[dict[str, Any]]
 
 
 def _generation_lock_key(conversation_id: uuid.UUID) -> str:
@@ -79,9 +82,95 @@ async def _watch_cancel(
         await asyncio.sleep(0.3)
 
 
+async def _stream_round(
+    *,
+    provider: ChatProvider,
+    working: list[dict[str, Any]],
+    model_key: str,
+    temperature: float | None,
+    tool_specs: list[dict[str, Any]],
+    emit_delta: Callable[[str, int], Awaitable[None]],
+    should_cancel: Callable[[], Awaitable[bool]],
+    parts: list[str],
+    chunk_index: int,
+    usage: dict[str, int],
+) -> tuple[int, bool, dict[int, dict[str, Any]]]:
+    """流式执行一轮模型调用，累积文本与工具调用分片。返回 (chunk_index, canceled, tool_acc)。"""
+    tool_acc: dict[int, dict[str, Any]] = {}
+    canceled = False
+    cancel_event = asyncio.Event()
+    if tool_specs:
+        agen = provider.stream_chat(
+            working, model=model_key, temperature=temperature, tools=tool_specs
+        ).__aiter__()
+    else:
+        agen = provider.stream_chat(working, model=model_key, temperature=temperature).__aiter__()
+    watcher = asyncio.create_task(_watch_cancel(cancel_event, should_cancel))
+    try:
+        while True:
+            if cancel_event.is_set():
+                canceled = True
+                break
+            next_task = asyncio.ensure_future(agen.__anext__())
+            wait_task = asyncio.ensure_future(cancel_event.wait())
+            await asyncio.wait({next_task, wait_task}, return_when=asyncio.FIRST_COMPLETED)
+            if cancel_event.is_set():
+                next_task.cancel()
+                try:
+                    await next_task
+                except (asyncio.CancelledError, Exception):  # noqa: BLE001
+                    pass
+                canceled = True
+                break
+            wait_task.cancel()
+            try:
+                chunk = next_task.result()
+            except StopAsyncIteration:
+                break
+            if chunk.delta:
+                parts.append(chunk.delta)
+                chunk_index += 1
+                await emit_delta(chunk.delta, chunk_index)
+            if chunk.prompt_tokens is not None:
+                usage["prompt_tokens"] = int(chunk.prompt_tokens)
+            if chunk.completion_tokens is not None:
+                usage["completion_tokens"] = int(chunk.completion_tokens)
+            for frag in chunk.tool_calls or []:
+                idx = int(frag.get("index") or 0)
+                slot = tool_acc.setdefault(idx, {"id": None, "name": "", "arguments": ""})
+                if frag.get("id") and not slot["id"]:
+                    slot["id"] = str(frag["id"])
+                name = frag.get("name")
+                if name:
+                    if not slot["name"]:
+                        slot["name"] = str(name)
+                    elif str(name) not in slot["name"]:
+                        slot["name"] += str(name)
+                arg = frag.get("arguments")
+                if arg:
+                    slot["arguments"] += str(arg)
+            if cancel_event.is_set() or await should_cancel():
+                canceled = True
+                break
+    finally:
+        cancel_event.set()
+        watcher.cancel()
+        try:
+            await watcher
+        except asyncio.CancelledError:
+            pass
+        aclose = getattr(agen, "aclose", None)
+        if aclose is not None:
+            try:
+                await aclose()
+            except (asyncio.CancelledError, Exception):  # noqa: BLE001
+                pass
+    return chunk_index, canceled, tool_acc
+
+
 async def _generate_node(state: AgentState, config: RunnableConfig) -> dict[str, Any]:
     cfg = config["configurable"]
-    messages: list[dict[str, str]] = cfg["messages"]
+    messages: list[dict[str, Any]] = cfg["messages"]
     temperature: float | None = cfg.get("temperature")
     emit_delta: Callable[[str, int], Awaitable[None]] = cfg["emit_delta"]
     should_cancel: Callable[[], Awaitable[bool]] = cfg.get("should_cancel") or _never_cancel
@@ -95,12 +184,21 @@ async def _generate_node(state: AgentState, config: RunnableConfig) -> dict[str,
                 "model_id": cfg.get("model_id"),
             }
         ]
+    tool_specs: list[dict[str, Any]] = list(cfg.get("tools") or [])
+    max_tool_rounds = int(cfg.get("max_tool_rounds") or 4)
+    tool_timeout = float(cfg.get("tool_timeout") or 15.0)
+    tool_ctx = ToolContext(
+        user_id=cfg.get("user_id"),
+        db=cfg.get("db"),
+        kb_connector_ids=list(cfg.get("kb_connector_ids") or []),
+    )
 
     parts: list[str] = []
     chunk_index = 0
     last_error: str | None = None
     attempted: list[str] = []
     records: list[dict[str, Any]] = []
+    all_tool_records: list[dict[str, Any]] = []
 
     def _note(key: str, cid: Any, outcome: str, code: str | None = None) -> None:
         records.append(
@@ -118,56 +216,88 @@ async def _generate_node(state: AgentState, config: RunnableConfig) -> dict[str,
         attempted.append(model_key)
         usage = {"prompt_tokens": 0, "completion_tokens": 0}
         canceled = False
-        cancel_event = asyncio.Event()
+        working: list[dict[str, Any]] = list(messages)
+        cand_tool_records: list[dict[str, Any]] = []
+        max_rounds = max_tool_rounds if tool_specs else 0
 
         try:
-            agen = provider.stream_chat(messages, model=model_key, temperature=temperature).__aiter__()
-            watcher = asyncio.create_task(_watch_cancel(cancel_event, should_cancel))
-            try:
-                while True:
-                    if cancel_event.is_set():
+            for round_idx in range(max_rounds + 1):
+                chunk_index, canceled, tool_acc = await _stream_round(
+                    provider=provider,
+                    working=working,
+                    model_key=model_key,
+                    temperature=temperature,
+                    tool_specs=tool_specs,
+                    emit_delta=emit_delta,
+                    should_cancel=should_cancel,
+                    parts=parts,
+                    chunk_index=chunk_index,
+                    usage=usage,
+                )
+                if canceled or not tool_acc:
+                    break
+                calls: list[dict[str, str]] = []
+                for idx in sorted(tool_acc):
+                    slot = tool_acc[idx]
+                    if not slot.get("name"):
+                        continue
+                    calls.append(
+                        {
+                            "id": slot.get("id") or f"call_{uuid.uuid4().hex[:12]}",
+                            "name": str(slot["name"]),
+                            "arguments": slot.get("arguments") or "{}",
+                        }
+                    )
+                if not calls or round_idx >= max_rounds:
+                    break
+                working.append(
+                    {
+                        "role": "assistant",
+                        "content": None,
+                        "tool_calls": [
+                            {
+                                "id": c["id"],
+                                "type": "function",
+                                "function": {"name": c["name"], "arguments": c["arguments"]},
+                            }
+                            for c in calls
+                        ],
+                    }
+                )
+                stop_after_tools = False
+                for call in calls:
+                    if await should_cancel():
                         canceled = True
+                        stop_after_tools = True
                         break
-                    next_task = asyncio.ensure_future(agen.__anext__())
-                    wait_task = asyncio.ensure_future(cancel_event.wait())
-                    await asyncio.wait({next_task, wait_task}, return_when=asyncio.FIRST_COMPLETED)
-                    if cancel_event.is_set():
-                        next_task.cancel()
-                        try:
-                            await next_task
-                        except (asyncio.CancelledError, Exception):  # noqa: BLE001
-                            pass
-                        canceled = True
-                        break
-                    wait_task.cancel()
+                    result = await execute_tool(
+                        call["name"], call["arguments"], tool_ctx, timeout=tool_timeout
+                    )
                     try:
-                        chunk = next_task.result()
-                    except StopAsyncIteration:
-                        break
-                    if chunk.delta:
-                        parts.append(chunk.delta)
-                        chunk_index += 1
-                        await emit_delta(chunk.delta, chunk_index)
-                    if chunk.prompt_tokens is not None:
-                        usage["prompt_tokens"] = int(chunk.prompt_tokens)
-                    if chunk.completion_tokens is not None:
-                        usage["completion_tokens"] = int(chunk.completion_tokens)
-                    if cancel_event.is_set() or await should_cancel():
-                        canceled = True
-                        break
-            finally:
-                cancel_event.set()
-                watcher.cancel()
-                try:
-                    await watcher
-                except asyncio.CancelledError:
-                    pass
-                aclose = getattr(agen, "aclose", None)
-                if aclose is not None:
-                    try:
-                        await aclose()
-                    except (asyncio.CancelledError, Exception):  # noqa: BLE001
-                        pass
+                        parsed_args = json.loads(call["arguments"] or "{}")
+                    except Exception:  # noqa: BLE001
+                        parsed_args = {"raw": str(call["arguments"])[:300]}
+                    if not isinstance(parsed_args, dict):
+                        parsed_args = {"value": parsed_args}
+                    cand_tool_records.append(
+                        {
+                            "tool_name": call["name"],
+                            "args": parsed_args,
+                            "status": "ok" if result.ok else "error",
+                            "result": {"content": result.content[:1000]},
+                        }
+                    )
+                    logger.info(
+                        "tool executed: conversation=%s tool=%s ok=%s",
+                        cfg.get("conversation_id"),
+                        call["name"],
+                        result.ok,
+                    )
+                    working.append(
+                        {"role": "tool", "tool_call_id": call["id"], "content": result.content[:4000]}
+                    )
+                if stop_after_tools:
+                    break
         except ProviderError as exc:
             last_error = exc.code or "MODEL_NOT_AVAILABLE"
             _note(model_key, candidate.get("model_id"), "failed", last_error)
@@ -182,6 +312,7 @@ async def _generate_node(state: AgentState, config: RunnableConfig) -> dict[str,
             if parts:
                 break
             continue
+        all_tool_records.extend(cand_tool_records)
         if canceled:
             _note(model_key, candidate.get("model_id"), "canceled")
             return {
@@ -194,6 +325,7 @@ async def _generate_node(state: AgentState, config: RunnableConfig) -> dict[str,
                 "model": model_key,
                 "model_id": str(candidate["model_id"]) if candidate.get("model_id") else None,
                 "attempt_records": records,
+                "tool_records": all_tool_records,
             }
         _note(model_key, candidate.get("model_id"), "success")
         return {
@@ -206,6 +338,7 @@ async def _generate_node(state: AgentState, config: RunnableConfig) -> dict[str,
             "model": model_key,
             "model_id": str(candidate["model_id"]) if candidate.get("model_id") else None,
             "attempt_records": records,
+            "tool_records": all_tool_records,
         }
 
     return {
@@ -216,6 +349,7 @@ async def _generate_node(state: AgentState, config: RunnableConfig) -> dict[str,
         "fallback_used": False,
         "attempts": attempted,
         "attempt_records": records,
+        "tool_records": [],
     }
 
 
@@ -269,6 +403,9 @@ async def _persist_node(state: AgentState, config: RunnableConfig) -> dict[str, 
         metadata["canceled"] = True
     if cfg.get("kb_meta"):
         metadata["kb"] = cfg["kb_meta"]
+    tool_records = list(state.get("tool_records") or [])
+    if tool_records:
+        metadata["tools"] = [{"name": r["tool_name"], "status": r["status"]} for r in tool_records]
 
     db.add(
         UsageRecord(
@@ -321,6 +458,17 @@ async def _persist_node(state: AgentState, config: RunnableConfig) -> dict[str, 
         created_at=now,
     )
     db.add(msg)
+    for rec in tool_records:
+        db.add(
+            ToolRun(
+                message_id=assistant_id,
+                user_id=user_id,
+                tool_name=str(rec.get("tool_name") or "")[:100],
+                args=rec.get("args") or {},
+                result=rec.get("result"),
+                status=str(rec.get("status") or "ok")[:20],
+            )
+        )
     conv.updated_at = now
     await db.flush()
 
@@ -495,14 +643,21 @@ async def _run_turn(
         )
         kb_block = ""
         kb_meta: dict[str, Any] = {}
+        kb_ids: list[uuid.UUID] = []
+        allowed_tool_names: list[str] = []
         if conv.agent_id is not None:
-            kb_ids = list(
-                await db.scalar(
-                    text("SELECT kb_connector_ids FROM agents WHERE id = :id AND owner_user_id = :uid"),
+            agent_row = (
+                await db.execute(
+                    text(
+                        "SELECT kb_connector_ids, tool_allowlist FROM agents "
+                        "WHERE id = :id AND owner_user_id = :uid"
+                    ),
                     {"id": conv.agent_id, "uid": user_id},
                 )
-                or []
-            )
+            ).first()
+            if agent_row is not None:
+                kb_ids = list(agent_row[0] or [])
+                allowed_tool_names = [str(t) for t in (agent_row[1] or [])]
             last_user_text = next((m.content for m in reversed(rows) if m.role == "user"), "")
             if kb_ids and last_user_text.strip():
                 kb_block, kb_meta = await build_kb_context(
@@ -591,6 +746,8 @@ async def _run_turn(
                         "emit_delta": emit_delta,
                         "should_cancel": should_cancel,
                         "kb_meta": kb_meta,
+                        "tools": openai_tool_specs(allowed_tool_names),
+                        "kb_connector_ids": kb_ids,
                         "publish": publish_persisted,
                     }
                 },

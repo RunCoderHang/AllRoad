@@ -156,6 +156,9 @@ export default function ChatView({
           const attempts = Array.isArray(m.metadata?.attempts) ? (m.metadata.attempts as string[]) : [];
           const budgetStatus = m.metadata?.budget_status;
           const kbMeta = m.metadata?.kb as { chunks?: number; connectors?: string[] } | undefined;
+          const toolsUsed = Array.isArray(m.metadata?.tools)
+            ? (m.metadata.tools as { name: string; status: string }[])
+            : [];
           return (
             <div key={m.id} className={`msg-row ${isUser ? "user" : "assistant"}`}>
               <div className="msg-avatar">{isUser ? "我" : "🤖"}</div>
@@ -169,6 +172,14 @@ export default function ChatView({
                   {fallbackUsed && (
                     <span className="fallback-badge" title={attempts.length ? `尝试顺序：${attempts.join(" → ")}` : "已切换到备用模型"}>
                       已降级
+                    </span>
+                  )}
+                  {toolsUsed.length > 0 && (
+                    <span
+                      className="fallback-badge"
+                      title={`工具调用：${toolsUsed.map((t) => `${t.name}（${t.status === "ok" ? "成功" : "失败"}）`).join("、")}`}
+                    >
+                      🔧 {toolsUsed.map((t) => t.name).join("、")}
                     </span>
                   )}
                   {kbMeta && typeof kbMeta.chunks === "number" && kbMeta.chunks > 0 && (

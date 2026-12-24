@@ -22,7 +22,20 @@ from .errors import (
 )
 from .outbox import outbox_relay_loop
 from .redis_client import get_redis
-from .routers import agents, auth, conversations, devices, kb, models, providers, skills, stream, tasks, usage
+from .routers import (
+    agents,
+    auth,
+    conversations,
+    devices,
+    kb,
+    models,
+    providers,
+    skills,
+    stream,
+    tasks,
+    tools,
+    usage,
+)
 
 _settings = get_settings()
 logger = logging.getLogger("allroad")
@@ -85,6 +98,7 @@ app.include_router(agents.router)
 app.include_router(skills.router)
 app.include_router(devices.router)
 app.include_router(kb.router)
+app.include_router(tools.router)
 app.include_router(conversations.router)
 app.include_router(providers.router)
 app.include_router(models.router)

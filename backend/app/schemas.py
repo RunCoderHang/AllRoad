@@ -494,6 +494,15 @@ class UpdateSkillRequest(BaseModel):
         return self
 
 
+# ---------------- Tools（内置工具） ----------------
+
+
+class ToolInfoOut(BaseModel):
+    name: str
+    description: str
+    parameters: dict = Field(default_factory=dict)
+
+
 # ---------------- Knowledge Base（外部知识库连接器） ----------------
 
 

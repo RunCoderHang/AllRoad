@@ -135,3 +135,39 @@ def test_build_default_provider_requires_config() -> None:
     with pytest.raises(ProviderError) as exc:
         build_default_provider(settings)
     assert exc.value.code == "MODEL_NOT_AVAILABLE"
+
+
+def test_parse_sse_line_tool_calls_delta() -> None:
+    line = (
+        'data: {"choices":[{"index":0,"delta":{"tool_calls":'
+        '[{"index":0,"id":"call_1","type":"function","function":{"name":"calc","arguments":"{\\"expression\\":"}}]}}]}'
+    )
+    chunk = parse_sse_line(line)
+    assert isinstance(chunk, ChatChunk)
+    assert chunk.delta == ""
+    assert chunk.tool_calls and chunk.tool_calls[0]["id"] == "call_1"
+    assert chunk.tool_calls[0]["name"] == "calc"
+    assert chunk.tool_calls[0]["arguments"] == '{"expression":'
+
+
+@pytest.mark.asyncio
+async def test_openai_provider_passes_tools_payload() -> None:
+    captured: dict = {}
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        captured["body"] = json.loads(request.content.decode())
+        lines = [
+            'data: {"choices":[{"index":0,"delta":{"tool_calls":[{"index":0,"id":"c1","type":"function",'
+            '"function":{"name":"calc","arguments":"{}"}}]},"finish_reason":"tool_calls"}]}',
+            "data: [DONE]",
+        ]
+        return httpx.Response(200, text="\n\n".join(lines) + "\n\n", headers={"content-type": "text/event-stream"})
+
+    provider = OpenAICompatProvider(
+        base_url="https://api.example.com", api_key="k", transport=httpx.MockTransport(handler)
+    )
+    tools = [{"type": "function", "function": {"name": "calc", "description": "d", "parameters": {}}}]
+    chunks = [c async for c in provider.stream_chat([{"role": "user", "content": "hi"}], model="m", tools=tools)]
+    assert captured["body"]["tools"] == tools
+    assert captured["body"]["tool_choice"] == "auto"
+    assert any(c.tool_calls for c in chunks)

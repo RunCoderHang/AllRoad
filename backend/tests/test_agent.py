@@ -1,7 +1,7 @@
 import pytest
 
 from app.agent.context import DEFAULT_SYSTEM_PROMPT, build_context
-from app.agent.providers import FakeProvider, ProviderError
+from app.agent.providers import ChatChunk, FakeProvider, ProviderError
 from app.agent.runner import _generate_node
 
 
@@ -175,3 +175,98 @@ async def test_generate_node_canceled_before_first_chunk() -> None:
     )
     assert state["canceled"] is True
     assert state["reply"] == "" and state["error"] is None
+
+
+class ScriptedToolProvider:
+    """第一轮请求工具调用，第二轮基于 tool 结果给出最终回答。"""
+
+    def __init__(self) -> None:
+        self.calls = 0
+
+    async def stream_chat(self, messages, *, model, temperature=None, tools=None):  # type: ignore[no-untyped-def]
+        self.calls += 1
+        if not any(m.get("role") == "tool" for m in messages):
+            assert tools and tools[0]["function"]["name"] == "calc"
+            yield ChatChunk(
+                tool_calls=[{"index": 0, "id": "call_1", "name": "calc", "arguments": '{"expression":'}]
+            )
+            yield ChatChunk(tool_calls=[{"index": 0, "id": None, "name": None, "arguments": '"6*7"}'}])
+            yield ChatChunk(finish_reason="tool_calls")
+            return
+        tool_msg = [m for m in messages if m.get("role") == "tool"][-1]
+        assert tool_msg["tool_call_id"] == "call_1"
+        assert tool_msg["content"] == "42"
+        yield ChatChunk(delta="答案是 42")
+        yield ChatChunk(prompt_tokens=20, completion_tokens=3, finish_reason="stop")
+
+
+@pytest.mark.asyncio
+async def test_generate_node_runs_tool_loop_and_audits() -> None:
+    from app.agent.tools import openai_tool_specs
+
+    deltas: list[str] = []
+
+    async def emit_delta(delta: str, seq: int) -> None:
+        deltas.append(delta)
+
+    provider = ScriptedToolProvider()
+    state = await _generate_node(
+        {},
+        {
+            "configurable": {
+                "provider": provider,
+                "model": "fake",
+                "messages": [{"role": "user", "content": "6*7 等于几"}],
+                "temperature": None,
+                "emit_delta": emit_delta,
+                "tools": openai_tool_specs(["calc"]),
+            }
+        },
+    )
+    assert provider.calls == 2
+    assert state["error"] is None
+    assert state["reply"] == "答案是 42"
+    assert state["usage"]["prompt_tokens"] == 20
+    assert len(state["tool_records"]) == 1
+    rec = state["tool_records"][0]
+    assert rec["tool_name"] == "calc" and rec["status"] == "ok"
+    assert rec["args"] == {"expression": "6*7"}
+    assert rec["result"]["content"] == "42"
+    assert "".join(deltas) == "答案是 42"
+
+
+@pytest.mark.asyncio
+async def test_generate_node_tool_error_is_reported_to_model() -> None:
+    from app.agent.tools import openai_tool_specs
+
+    class BadToolProvider:
+        async def stream_chat(self, messages, *, model, temperature=None, tools=None):  # type: ignore[no-untyped-def]
+            if not any(m.get("role") == "tool" for m in messages):
+                yield ChatChunk(
+                    tool_calls=[{"index": 0, "id": "c9", "name": "nope", "arguments": "{}"}]
+                )
+                yield ChatChunk(finish_reason="tool_calls")
+                return
+            tool_msg = [m for m in messages if m.get("role") == "tool"][-1]
+            assert "未知" in tool_msg["content"]
+            yield ChatChunk(delta="抱歉无法完成")
+            yield ChatChunk(finish_reason="stop")
+
+    async def emit_delta(delta: str, seq: int) -> None:
+        return None
+
+    state = await _generate_node(
+        {},
+        {
+            "configurable": {
+                "provider": BadToolProvider(),
+                "model": "fake",
+                "messages": [{"role": "user", "content": "hi"}],
+                "temperature": None,
+                "emit_delta": emit_delta,
+                "tools": openai_tool_specs(["calc"]),
+            }
+        },
+    )
+    assert state["reply"] == "抱歉无法完成"
+    assert state["tool_records"][0]["status"] == "error"

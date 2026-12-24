@@ -501,6 +501,84 @@ class ToolInfoOut(BaseModel):
     name: str
     description: str
     parameters: dict = Field(default_factory=dict)
+    source: Literal["builtin", "mcp"] = "builtin"
+    server_name: str | None = None
+
+
+# ---------------- MCP 外部工具服务 ----------------
+
+
+_MCP_TRANSPORT = Literal["stdio", "http"]
+
+
+def _validate_mcp_pair(transport: str, command: str | None, url: str | None) -> None:
+    if transport == "stdio":
+        if not command or not command.strip():
+            raise ValueError("stdio 类型必须提供启动命令 command")
+    else:
+        if not url or not (url.strip().startswith("http://") or url.strip().startswith("https://")):
+            raise ValueError("http 类型必须提供以 http:// 或 https:// 开头的 url")
+
+
+class McpServerCreate(BaseModel):
+    name: str = Field(min_length=1, max_length=80)
+    transport: _MCP_TRANSPORT = "stdio"
+    command: str | None = Field(default=None, max_length=300)
+    args: list[str] = Field(default_factory=list, max_length=50)
+    env: dict[str, str] = Field(default_factory=dict)
+    url: str | None = Field(default=None, max_length=500)
+    headers: dict[str, str] = Field(default_factory=dict)
+    enabled: bool = True
+
+    @field_validator("name")
+    @classmethod
+    def _mcp_name_not_blank(cls, v: str) -> str:
+        if not v.strip():
+            raise ValueError("名称不能为空")
+        return v.strip()
+
+    @model_validator(mode="after")
+    def _check_transport(self) -> "McpServerCreate":
+        _validate_mcp_pair(self.transport, self.command, self.url)
+        return self
+
+
+class McpServerPatch(BaseModel):
+    name: str | None = Field(default=None, min_length=1, max_length=80)
+    transport: _MCP_TRANSPORT | None = None
+    command: str | None = Field(default=None, max_length=300)
+    args: list[str] | None = Field(default=None, max_length=50)
+    env: dict[str, str] | None = None
+    url: str | None = Field(default=None, max_length=500)
+    headers: dict[str, str] | None = None
+    enabled: bool | None = None
+
+
+class McpServerOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: uuid.UUID
+    name: str
+    transport: _MCP_TRANSPORT
+    command: str | None = None
+    args: list[str] = Field(default_factory=list)
+    url: str | None = None
+    enabled: bool
+    has_env: bool = False
+    has_headers: bool = False
+    created_at: datetime.datetime
+    updated_at: datetime.datetime
+
+
+class McpTestToolOut(BaseModel):
+    name: str
+    description: str = ""
+
+
+class McpTestOut(BaseModel):
+    ok: bool
+    tools: list[McpTestToolOut] = Field(default_factory=list)
+    error: str | None = None
 
 
 # ---------------- Knowledge Base（外部知识库连接器） ----------------

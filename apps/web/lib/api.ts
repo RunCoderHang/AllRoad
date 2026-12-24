@@ -132,7 +132,41 @@ export type UsageSummary = {
   completion_tokens: number;
   cost: number;
 };
-export type ToolInfo = { name: string; description: string; parameters: Record<string, unknown> };
+export type ToolInfo = {
+  name: string;
+  description: string;
+  parameters: Record<string, unknown>;
+  source?: "builtin" | "mcp";
+  server_name?: string | null;
+};
+export type McpServer = {
+  id: string;
+  name: string;
+  transport: "stdio" | "http";
+  command: string | null;
+  args: string[];
+  url: string | null;
+  enabled: boolean;
+  has_env: boolean;
+  has_headers: boolean;
+  created_at: string;
+  updated_at: string;
+};
+export type McpServerInput = {
+  name?: string;
+  transport?: "stdio" | "http";
+  command?: string | null;
+  args?: string[];
+  env?: Record<string, string>;
+  url?: string | null;
+  headers?: Record<string, string>;
+  enabled?: boolean;
+};
+export type McpTestResult = {
+  ok: boolean;
+  tools: { name: string; description: string }[];
+  error: string | null;
+};
 export type KBConnector = {
   id: string;
   name: string;
@@ -605,6 +639,12 @@ export const endpoints = {
   },
 
   tools: () => api<ToolInfo[]>("/v1/tools"),
+  mcpServers: () => api<McpServer[]>("/v1/mcp/servers"),
+  createMcpServer: (body: McpServerInput) => api<McpServer>("/v1/mcp/servers", { method: "POST", body }),
+  patchMcpServer: (id: string, body: McpServerInput) =>
+    api<McpServer>(`/v1/mcp/servers/${id}`, { method: "PATCH", body }),
+  deleteMcpServer: (id: string) => api<void>(`/v1/mcp/servers/${id}`, { method: "DELETE" }),
+  testMcpServer: (id: string) => api<McpTestResult>(`/v1/mcp/servers/${id}/test`, { method: "POST", body: {} }),
   kbConnectors: () => api<KBConnector[]>("/v1/kb/connectors"),
   createKbConnector: (body: KBConnectorInput) => api<KBConnector>("/v1/kb/connectors", { method: "POST", body }),
   patchKbConnector: (id: string, body: KBConnectorInput) => api<KBConnector>(`/v1/kb/connectors/${id}`, { method: "PATCH", body }),

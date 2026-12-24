@@ -32,6 +32,13 @@ docs/        方案、任务拆解、环境分册、原型
 - 证书续期：`certbot.timer` 已启用，续期后通过 `/etc/letsencrypt/renewal-hooks/deploy/reload-nginx.sh` 自动重载 nginx；如 HTTP-01 因备案拦截失败，可改用 DNS-01（阿里云 DNS TXT 记录）续期。
 - Token 模式：HTTPS 页面自动启用 Cookie 模式（refresh_token 存 HttpOnly/Secure/SameSite=Strict Cookie，access_token 仅存内存）；HTTP 环境回退 Bearer localStorage 兼容模式。
 
+## 工具与 MCP（M6）
+
+- 内置工具：`get_current_time`（时区时间）、`calc`（安全数学计算）、`kb_retrieve`（检索已关联知识库）。
+- 外部工具：在「MCP 工具」页接入 Model Context Protocol 服务（stdio 本地命令或 Streamable HTTP 端点），测试连通性后在「智能体」编辑页勾选对应工具（名称形如 `mcp__<server>__<tool>`）。
+- 工具调用循环：最多 4 轮「模型请求工具 → 执行 → 结果回填 → 继续生成」，单次工具超时 15 秒；每次调用写入 `tool_runs` 审计表，助手消息 `metadata.tools` 记录调用摘要，前端显示 `🔧 工具名` 徽章。
+- 安全提示：stdio 类型的 MCP 命令在中枢服务器上以服务账号运行，请只接入可信服务；MCP 环境变量/请求头、知识库 API Key 均加密存储。
+
 ## 后端本地运行（需 Python ≥ 3.11）
 
 ```bash
@@ -39,7 +46,7 @@ cd backend
 python3 -m venv .venv && source .venv/bin/activate
 pip install -r requirements-dev.txt        # 运行依赖 + 测试/lint 工具
 cp .env.example .env                        # 按需填写 DATABASE_URL / REDIS_URL / 密钥
-alembic upgrade head                        # 建表 + RLS（0001~0003）
+alembic upgrade head                        # 建表 + RLS（0001~0006）
 uvicorn app.main:app --host 127.0.0.1 --port 8000
 ```
 

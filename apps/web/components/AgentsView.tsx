@@ -484,7 +484,8 @@ export default function AgentsView({ onToast, onStartChat }: Props) {
                           }
                         />
                         <code style={{ fontSize: 12 }}>{t.name}</code>
-                        <span className="hint" style={{ fontSize: 11 }}>{t.description.slice(0, 24)}…</span>
+                        {t.source === "mcp" && <span className="tag accent" style={{ fontSize: 10 }}>MCP</span>}
+                        <span className="hint" style={{ fontSize: 11 }}>{t.description.slice(0, 28)}…</span>
                       </label>
                     ))}
                   </div>

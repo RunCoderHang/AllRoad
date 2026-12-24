@@ -23,9 +23,10 @@ from ..db import SessionLocal
 from ..deps import set_rls_user
 from ..events import append_event, make_envelope, mark_delivered, publish_event
 from ..kb_service import build_kb_context
-from ..models import Conversation, Message, Model, ModelAttempt, ToolRun, UsageRecord, User
+from ..models import Conversation, McpServer, Message, Model, ModelAttempt, ToolRun, UsageRecord, User
 from ..redis_client import get_redis
 from .context import DEFAULT_SYSTEM_PROMPT, build_agent_system_prompt, build_context
+from .mcp_client import get_server_tools, mcp_tool_full_name, server_to_config, slugify_server_name
 from .model_router import resolve_model_chain
 from .providers import ChatProvider, ProviderError
 from .tools import ToolContext, execute_tool, openai_tool_specs
@@ -191,6 +192,7 @@ async def _generate_node(state: AgentState, config: RunnableConfig) -> dict[str,
         user_id=cfg.get("user_id"),
         db=cfg.get("db"),
         kb_connector_ids=list(cfg.get("kb_connector_ids") or []),
+        mcp_tools=dict(cfg.get("mcp_tools") or {}),
     )
 
     parts: list[str] = []
@@ -723,6 +725,43 @@ async def _run_turn(
                 {"provider": rm.provider, "model": rm.model_key, "model_id": rm.model_id} for rm in chain
             ]
 
+        tool_specs = openai_tool_specs(allowed_tool_names)
+        mcp_tools_map: dict[str, Any] = {}
+        if any(n.startswith("mcp__") for n in allowed_tool_names):
+            srv_rows = list(
+                await db.scalars(
+                    select(McpServer).where(
+                        McpServer.owner_user_id == user_id, McpServer.enabled.is_(True)
+                    )
+                )
+            )
+            for srv in srv_rows:
+                slug = slugify_server_name(srv.name)
+                prefix = f"mcp__{slug}__"
+                if not any(n.startswith(prefix) for n in allowed_tool_names):
+                    continue
+                srv_cfg = server_to_config(srv)
+                try:
+                    mcp_tools = await get_server_tools(srv_cfg, use_cache=True, timeout=8.0)
+                except Exception:  # noqa: BLE001
+                    logger.warning("mcp tools list failed: server=%s", srv.name)
+                    continue
+                for t in mcp_tools:
+                    full = mcp_tool_full_name(slug, t["name"])
+                    if full in allowed_tool_names:
+                        mcp_tools_map[full] = (srv_cfg, t["name"])
+                        tool_specs.append(
+                            {
+                                "type": "function",
+                                "function": {
+                                    "name": full,
+                                    "description": t.get("description") or f"MCP 工具 {t['name']}",
+                                    "parameters": t.get("inputSchema")
+                                    or {"type": "object", "properties": {}},
+                                },
+                            }
+                        )
+
         async def publish_persisted(envelope: dict) -> None:
             if await publish_event(user_id, envelope):
                 await mark_delivered(db, envelope["id"])
@@ -746,8 +785,9 @@ async def _run_turn(
                         "emit_delta": emit_delta,
                         "should_cancel": should_cancel,
                         "kb_meta": kb_meta,
-                        "tools": openai_tool_specs(allowed_tool_names),
+                        "tools": tool_specs,
                         "kb_connector_ids": kb_ids,
+                        "mcp_tools": mcp_tools_map,
                         "publish": publish_persisted,
                     }
                 },

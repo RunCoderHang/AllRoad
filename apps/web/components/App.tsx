@@ -20,6 +20,7 @@ import ConfirmDialog from "./ConfirmDialog";
 import DevicesView from "./DevicesView";
 import ModelsView from "./ModelsView";
 import KnowledgeView from "./KnowledgeView";
+import McpView from "./McpView";
 import QuickSearch from "./QuickSearch";
 import SettingsView from "./SettingsView";
 import Sidebar, { type View } from "./Sidebar";
@@ -35,6 +36,7 @@ const ROUTE_VIEWS: View[] = [
   "agents",
   "skills",
   "knowledge",
+  "mcp",
   "models",
   "usage",
   "tasks",
@@ -47,6 +49,7 @@ const VIEW_TITLES: Record<View, string> = {
   agents: "智能体",
   skills: "技能",
   knowledge: "知识库",
+  mcp: "MCP 工具",
   models: "模型",
   usage: "用量与成本",
   tasks: "任务",
@@ -731,6 +734,7 @@ export default function App() {
           />
         )}
         {view === "knowledge" && <KnowledgeView onToast={showToast} />}
+        {view === "mcp" && <McpView onToast={showToast} />}
       </main>
 
       <QuickSearch

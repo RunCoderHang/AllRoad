@@ -27,6 +27,8 @@ class ToolContext:
     user_id: uuid.UUID | None = None
     db: Any = None
     kb_connector_ids: list[uuid.UUID] = field(default_factory=list)
+    # MCP 外部工具映射：完整工具名 -> (McpServerConfig, 远端工具名)
+    mcp_tools: dict[str, Any] = field(default_factory=dict)
 
 
 @dataclass
@@ -301,9 +303,6 @@ async def execute_tool(
     timeout: float = 15.0,
 ) -> ToolResult:
     """执行工具并统一捕获异常/超时，返回给模型的结果文本。"""
-    tool = BUILTIN_TOOLS.get(name)
-    if tool is None:
-        return ToolResult(f"未知或未开放的工具：{name}", ok=False)
     if isinstance(arguments, str):
         raw = arguments.strip() or "{}"
         try:
@@ -314,9 +313,26 @@ async def execute_tool(
         parsed = arguments
     if not isinstance(parsed, dict):
         return ToolResult("工具参数必须是 JSON 对象", ok=False)
-    try:
-        return await asyncio.wait_for(tool.handler(parsed, ctx), timeout=timeout)
-    except TimeoutError:
-        return ToolResult(f"工具执行超时（{timeout:.0f} 秒）", ok=False)
-    except Exception as exc:  # noqa: BLE001
-        return ToolResult(f"工具执行失败：{type(exc).__name__}: {exc}", ok=False)
+
+    tool = BUILTIN_TOOLS.get(name)
+    if tool is not None:
+        try:
+            return await asyncio.wait_for(tool.handler(parsed, ctx), timeout=timeout)
+        except TimeoutError:
+            return ToolResult(f"工具执行超时（{timeout:.0f} 秒）", ok=False)
+        except Exception as exc:  # noqa: BLE001
+            return ToolResult(f"工具执行失败：{type(exc).__name__}: {exc}", ok=False)
+
+    binding = (ctx.mcp_tools or {}).get(name)
+    if binding is not None:
+        from .mcp_client import McpError, call_mcp_tool
+
+        server_cfg, remote_name = binding
+        try:
+            text, is_error = await call_mcp_tool(server_cfg, remote_name, parsed, timeout=timeout)
+            return ToolResult(text, ok=not is_error)
+        except McpError as exc:
+            return ToolResult(f"MCP 工具执行失败：{exc}", ok=False)
+        except Exception as exc:  # noqa: BLE001
+            return ToolResult(f"MCP 工具执行失败：{type(exc).__name__}: {exc}", ok=False)
+    return ToolResult(f"未知或未开放的工具：{name}", ok=False)

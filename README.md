@@ -14,6 +14,7 @@
 contracts/   DDL / OpenAPI / 事件 Schema（契约先行）
 backend/     FastAPI 中枢：app/、migrations/、tests/
 apps/web/    Next.js Web 前端（静态导出；含 Mac PWA manifest）
+apps/cli/    Node ESM 命令行客户端（零依赖，登录/智能体/定时任务/同步/流式对话）
 deploy/      服务器端脚本：A 装依赖+自检、B 迁移、C~G 冒烟验收、nginx 配置、systemd 单元、web 部署
 docs/        方案、任务拆解、环境分册、原型
 ```
@@ -38,6 +39,18 @@ docs/        方案、任务拆解、环境分册、原型
 - 外部工具：在「MCP 工具」页接入 Model Context Protocol 服务（stdio 本地命令或 Streamable HTTP 端点），测试连通性后在「智能体」编辑页勾选对应工具（名称形如 `mcp__<server>__<tool>`）。
 - 工具调用循环：最多 4 轮「模型请求工具 → 执行 → 结果回填 → 继续生成」，单次工具超时 15 秒；每次调用写入 `tool_runs` 审计表，助手消息 `metadata.tools` 记录调用摘要，前端显示 `🔧 工具名` 徽章。
 - 安全提示：stdio 类型的 MCP 命令在中枢服务器上以服务账号运行，请只接入可信服务；MCP 环境变量/请求头、知识库 API Key 均加密存储。
+
+## 命令行客户端（M4）
+
+`apps/cli`：零依赖 Node ESM（Node ≥ 20，推荐 22），提供 `login`、`status`、`agents list/use/create/delete`、`skills`、`task list/create/run/runs/enable/disable/delete`（支持 `--every 30m` / `--daily 09:00` / `--weekly 1,3,5@09:00` / `--cron "0 9 * * *"`）、`sync status/pull` 与 WebSocket 流式 `chat`（REPL 支持 `/new`、`/agent`、`/skills`、`/task`、`/sync`、`/history`）。
+
+```bash
+cd apps/cli && npm link            # 或 node bin/allroad.mjs --help
+NODE_TLS_REJECT_UNAUTHORIZED=0 allroad login --url https://121.40.40.75 --username allroad --password '你的密码'
+allroad chat --message "你好"
+```
+
+详见 [`apps/cli/README.md`](apps/cli/README.md)。凭据保存在 `~/.allroad/config.json`（0600），access token 过期自动刷新；登录上报 `platform=cli` 设备，可在 Web 端「设备与同步」查看与吊销。
 
 ## 后端本地运行（需 Python ≥ 3.11）
 

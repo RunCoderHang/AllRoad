@@ -1,0 +1,16 @@
+{
+  "name": "allroad-cli",
+  "version": "0.1.0",
+  "description": "AllRoad 命令行客户端（零依赖 Node ESM）",
+  "type": "module",
+  "bin": {
+    "allroad": "bin/allroad.mjs"
+  },
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "test": "node --test"
+  },
+  "license": "MIT"
+}

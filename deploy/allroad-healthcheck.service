@@ -1,0 +1,10 @@
+[Unit]
+Description=AllRoad health check (services / API / site / disk / backup / cert / logs / scheduler)
+After=network-online.target docker.service
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+EnvironmentFile=-/etc/allroad/health.env
+ExecStart=/data/opencode-workspace/AllRoad/deploy/healthcheck.sh
+Nice=10

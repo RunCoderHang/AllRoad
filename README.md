@@ -4,7 +4,7 @@
 
 - 产品/技术方案：[`AllRoad-产品与技术方案.md`](AllRoad-产品与技术方案.md)
 - 设计契约：[`contracts/schema.sql`](contracts/schema.sql) · [`contracts/openapi.yaml`](contracts/openapi.yaml) · [`contracts/events.schema.json`](contracts/events.schema.json)
-- 设计说明：[`docs/DESIGN-数据模型与接口契约.md`](docs/DESIGN-数据模型与接口契约.md) · [`docs/M1-任务拆解.md`](docs/M1-任务拆解.md)
+- 设计说明：[`docs/DESIGN-数据模型与接口契约.md`](docs/DESIGN-数据模型与接口契约.md) · [`docs/M1-任务拆解.md`](docs/M1-任务拆解.md) · [`docs/备份与恢复.md`](docs/备份与恢复.md) · [`docs/CI与监控巡检.md`](docs/CI与监控巡检.md)
 - 环境准备：[`docs/ENV-SETUP.md`](docs/ENV-SETUP.md)（中枢 Linux 2C2G 走 01 分册 §9 低配模式）
 - UI 原型：[`docs/design/prototype-v12.html`](docs/design/prototype-v12.html)
 
@@ -74,6 +74,12 @@ uvicorn app.main:app --host 127.0.0.1 --port 8000
 - 首次初始化：`POST /v1/auth/bootstrap {"username","password"}`（仅首次成功，之后 409 `CONFLICT`）
 - 登录：`POST /v1/auth/login {"username","password","remember_me","device_name","platform"}`
 - 接口契约见 `contracts/openapi.yaml`；错误统一为 `Error{code,message,details}`。
+
+## CI 与监控巡检（M7）
+
+- **CI**：`.github/workflows/ci.yml` —— 后端 `ruff/mypy/pytest`、前端 `typecheck/build`、CLI `node --test` 三个 job；本地可用 `bash deploy/ci-check.sh`（加 `--full` 含前端构建）复现同一门禁。
+- **健康巡检**：`deploy/healthcheck.sh` + `allroad-healthcheck.timer`（每 15 分钟）检查 systemd 服务、`/healthz`、HTTPS 站点、前端产物、磁盘/内存、最近备份、证书到期、最近一小时 ERROR 日志、定时任务积压；异常按需通过 `/etc/allroad/health.env` 配置的 Webhook（wecom/dingtalk/feishu/generic）告警；报告写入 `/var/log/allroad-health.log`。
+- 详见 [`docs/CI与监控巡检.md`](docs/CI与监控巡检.md)。
 
 ## 测试与检查
 

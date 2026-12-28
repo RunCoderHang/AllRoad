@@ -15,6 +15,7 @@ contracts/   DDL / OpenAPI / 事件 Schema（契约先行）
 backend/     FastAPI 中枢：app/、migrations/、tests/
 apps/web/    Next.js Web 前端（静态导出；含 Mac PWA manifest）
 apps/cli/    Node ESM 命令行客户端（零依赖，登录/智能体/定时任务/同步/流式对话）
+apps/ios/    iPhone SwiftUI 客户端（登录/TOTP、会话、流式聊天、智能体、定时任务、记忆）
 deploy/      服务器端脚本：A 装依赖+自检、B 迁移、C~G 冒烟验收、nginx 配置、systemd 单元、web 部署
 docs/        方案、任务拆解、环境分册、原型
 ```
@@ -39,6 +40,20 @@ docs/        方案、任务拆解、环境分册、原型
 - 外部工具：在「MCP 工具」页接入 Model Context Protocol 服务（stdio 本地命令或 Streamable HTTP 端点），测试连通性后在「智能体」编辑页勾选对应工具（名称形如 `mcp__<server>__<tool>`）。
 - 工具调用循环：最多 4 轮「模型请求工具 → 执行 → 结果回填 → 继续生成」，单次工具超时 15 秒；每次调用写入 `tool_runs` 审计表，助手消息 `metadata.tools` 记录调用摘要，前端显示 `🔧 工具名` 徽章。
 - 安全提示：stdio 类型的 MCP 命令在中枢服务器上以服务账号运行，请只接入可信服务；MCP 环境变量/请求头、知识库 API Key 均加密存储。
+
+## iOS 客户端（M5 · SwiftUI）
+
+`apps/ios`：原生 iPhone 客户端（Xcode 14.3+，iOS 16+），包含登录（含 TOTP）、按日期分组会话、WebSocket 流式聊天（停止生成 + 轮询兜底）、智能体、定时任务（启停/立即运行/运行历史）、长期记忆与设置。令牌存 Keychain，IP 直连自签证书自动信任，域名 + 正式证书走系统严格校验。
+
+```bash
+cd apps/ios
+open AllRoad.xcodeproj        # 或 xcodegen generate 重新生成
+xcodebuild -project AllRoad.xcodeproj -scheme AllRoad \
+  -destination 'generic/platform=iOS Simulator' -derivedDataPath /tmp/allroad-ios-dd \
+  build-for-testing CODE_SIGNING_ALLOWED=NO
+```
+
+详见 [`apps/ios/README.md`](apps/ios/README.md)。
 
 ## 长期记忆（M2/M6 遗留）
 

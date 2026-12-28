@@ -1,0 +1,65 @@
+name: AllRoad
+options:
+  bundleIdPrefix: cn.aishawn
+  deploymentTarget:
+    iOS: "16.0"
+  createIntermediateGroups: true
+  developmentLanguage: zh-Hans
+  xcodeVersion: "14.3"
+settings:
+  base:
+    SWIFT_VERSION: "5.8"
+    MARKETING_VERSION: "0.1.0"
+    CURRENT_PROJECT_VERSION: "1"
+    IPHONEOS_DEPLOYMENT_TARGET: "16.0"
+targets:
+  AllRoad:
+    type: application
+    platform: iOS
+    deploymentTarget: "16.0"
+    sources:
+      - path: AllRoad
+    info:
+      path: AllRoad/Info.plist
+      properties:
+        CFBundleDisplayName: AllRoad
+        CFBundleShortVersionString: "0.1.0"
+        CFBundleVersion: "1"
+        UILaunchScreen: {}
+        UISupportedInterfaceOrientations:
+          - UIInterfaceOrientationPortrait
+        NSAppTransportSecurity:
+          NSAllowsArbitraryLoads: true
+        ITSAppUsesNonExemptEncryption: false
+        CFBundleDevelopmentRegion: zh_CN
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: cn.aishawn.allroad
+        TARGETED_DEVICE_FAMILY: "1"
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME: AccentColor
+        GENERATE_INFOPLIST_FILE: NO
+        CODE_SIGN_STYLE: Automatic
+  AllRoadTests:
+    type: bundle.unit-test
+    platform: iOS
+    deploymentTarget: "16.0"
+    sources:
+      - path: AllRoadTests
+    dependencies:
+      - target: AllRoad
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: cn.aishawn.allroad.tests
+        GENERATE_INFOPLIST_FILE: YES
+schemes:
+  AllRoad:
+    build:
+      targets:
+        AllRoad: all
+        AllRoadTests: [test]
+    test:
+      targets:
+        - AllRoadTests
+    run:
+      config: Debug

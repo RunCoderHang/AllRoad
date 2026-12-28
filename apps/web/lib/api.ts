@@ -214,6 +214,14 @@ export type UsageResponse = UsageSummary & {
   today_cost?: number;
   budget_status?: BudgetStatus;
 };
+export type MemoryKind = "fact" | "preference" | "profile" | "project";
+export type Memory = {
+  id: string;
+  kind: MemoryKind;
+  content: string;
+  created_at: string;
+  updated_at: string;
+};
 export type ScheduleKind = "interval" | "daily" | "weekly" | "cron";
 export type ScheduledTask = {
   id: string;
@@ -692,6 +700,20 @@ export const endpoints = {
   kbRetrievals: () => api<KBRetrievalRecord[]>("/v1/kb/retrievals"),
   aiOptimize: (body: { kind: "agent_intro" | "agent_prompt" | "skill_intro" | "skill_prompt"; name?: string; current_text?: string; description?: string; model_id?: string | null }) =>
     api<{ text: string; model: string }>("/v1/ai/optimize", { method: "POST", body }),
+  memories: (params?: { q?: string; kind?: string }) => {
+    const qs = new URLSearchParams();
+    if (params?.q) qs.set("q", params.q);
+    if (params?.kind) qs.set("kind", params.kind);
+    const suffix = qs.toString() ? `?${qs.toString()}` : "";
+    return api<Memory[]>(`/v1/memories${suffix}`);
+  },
+  createMemory: (body: { kind: MemoryKind; content: string }) =>
+    api<Memory>("/v1/memories", { method: "POST", body }),
+  patchMemory: (id: string, body: { kind?: MemoryKind; content?: string }) =>
+    api<Memory>(`/v1/memories/${id}`, { method: "PATCH", body }),
+  deleteMemory: (id: string) => api<void>(`/v1/memories/${id}`, { method: "DELETE" }),
+  extractMemories: (conversation_id: string, last_n = 6) =>
+    api<{ count: number; items: Memory[] }>("/v1/memories/extract", { method: "POST", body: { conversation_id, last_n } }),
   tasks: () => api<ScheduledTask[]>("/v1/tasks"),
   createTask: (body: ScheduledTaskInput) => api<ScheduledTask>("/v1/tasks", { method: "POST", body }),
   patchTask: (id: string, body: ScheduledTaskInput) =>

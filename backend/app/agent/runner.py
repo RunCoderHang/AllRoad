@@ -23,6 +23,7 @@ from ..db import SessionLocal
 from ..deps import set_rls_user
 from ..events import append_event, make_envelope, mark_delivered, publish_event
 from ..kb_service import build_kb_context
+from ..memory_service import build_memory_block, retrieve_memories_for_query, schedule_extraction
 from ..models import Conversation, McpServer, Message, Model, ModelAttempt, ToolRun, UsageRecord, User
 from ..redis_client import get_redis
 from .context import DEFAULT_SYSTEM_PROMPT, build_agent_system_prompt, build_context
@@ -405,6 +406,8 @@ async def _persist_node(state: AgentState, config: RunnableConfig) -> dict[str, 
         metadata["canceled"] = True
     if cfg.get("kb_meta"):
         metadata["kb"] = cfg["kb_meta"]
+    if cfg.get("memory_used"):
+        metadata["memory_count"] = int(cfg["memory_used"])
     tool_records = list(state.get("tool_records") or [])
     if tool_records:
         metadata["tools"] = [{"name": r["tool_name"], "status": r["status"]} for r in tool_records]
@@ -643,6 +646,7 @@ async def _run_turn(
         system_prompt, agent_params, agent_default_model_id = await _load_agent_config(
             db, user_id, conv.agent_id
         )
+        last_user_text = next((m.content for m in reversed(rows) if m.role == "user"), "")
         kb_block = ""
         kb_meta: dict[str, Any] = {}
         kb_ids: list[uuid.UUID] = []
@@ -660,13 +664,22 @@ async def _run_turn(
             if agent_row is not None:
                 kb_ids = list(agent_row[0] or [])
                 allowed_tool_names = [str(t) for t in (agent_row[1] or [])]
-            last_user_text = next((m.content for m in reversed(rows) if m.role == "user"), "")
             if kb_ids and last_user_text.strip():
                 kb_block, kb_meta = await build_kb_context(
                     db, user_id=user_id, connector_ids=kb_ids, query=last_user_text
                 )
+        mem_block = ""
+        memory_used = 0
+        if last_user_text.strip():
+            try:
+                memories = await retrieve_memories_for_query(db, user_id, last_user_text)
+                if memories:
+                    mem_block = build_memory_block(memories)
+                    memory_used = len(memories)
+            except Exception:  # noqa: BLE001
+                logger.exception("retrieve memories failed: conversation=%s", conversation_id)
         messages = build_context(
-            system_prompt + kb_block,
+            system_prompt + kb_block + mem_block,
             [(m.role, m.content) for m in rows],
             max_messages=settings.llm_context_messages,
         )
@@ -788,6 +801,7 @@ async def _run_turn(
                         "tools": tool_specs,
                         "kb_connector_ids": kb_ids,
                         "mcp_tools": mcp_tools_map,
+                        "memory_used": memory_used,
                         "publish": publish_persisted,
                     }
                 },
@@ -831,3 +845,9 @@ async def _run_turn(
             await emit_status("canceled")
             return
         await emit_status("done")
+        reply_text = str(result.get("reply") or "")
+        if reply_text.strip() and last_user_text.strip():
+            try:
+                schedule_extraction(user_id, conversation_id, last_user_text, reply_text)
+            except Exception:  # noqa: BLE001
+                logger.exception("schedule memory extraction failed: conversation=%s", conversation_id)

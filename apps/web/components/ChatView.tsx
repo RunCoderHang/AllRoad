@@ -155,6 +155,7 @@ export default function ChatView({
           const fallbackUsed = m.metadata?.fallback_used === true;
           const attempts = Array.isArray(m.metadata?.attempts) ? (m.metadata.attempts as string[]) : [];
           const budgetStatus = m.metadata?.budget_status;
+          const memoryCount = typeof m.metadata?.memory_count === "number" ? (m.metadata.memory_count as number) : 0;
           const kbMeta = m.metadata?.kb as { chunks?: number; connectors?: string[] } | undefined;
           const toolsUsed = Array.isArray(m.metadata?.tools)
             ? (m.metadata.tools as { name: string; status: string }[])
@@ -172,6 +173,11 @@ export default function ChatView({
                   {fallbackUsed && (
                     <span className="fallback-badge" title={attempts.length ? `尝试顺序：${attempts.join(" → ")}` : "已切换到备用模型"}>
                       已降级
+                    </span>
+                  )}
+                  {memoryCount > 0 && (
+                    <span className="tag accent" style={{ fontSize: 10 }} title={`本次回答参考了 ${memoryCount} 条长期记忆`}>
+                      📌 记忆 {memoryCount} 条
                     </span>
                   )}
                   {toolsUsed.length > 0 && (

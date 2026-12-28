@@ -30,6 +30,7 @@ from .routers import (
     devices,
     kb,
     mcp,
+    memories,
     models,
     providers,
     skills,
@@ -106,6 +107,7 @@ app.include_router(skills.router)
 app.include_router(devices.router)
 app.include_router(kb.router)
 app.include_router(mcp.router)
+app.include_router(memories.router)
 app.include_router(tools.router)
 app.include_router(conversations.router)
 app.include_router(providers.router)

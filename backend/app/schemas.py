@@ -723,6 +723,49 @@ class UsageResponse(UsageSummaryOut):
     budget_status: Literal["unset", "ok", "warning", "exceeded"] = "unset"
 
 
+# ---------------- Memories（长期记忆） ----------------
+
+
+_MEMORY_KIND = Literal["fact", "preference", "profile", "project"]
+
+
+class MemoryCreate(BaseModel):
+    kind: _MEMORY_KIND = "fact"
+    content: str = Field(min_length=1, max_length=300)
+
+    @field_validator("content")
+    @classmethod
+    def _memory_content_not_blank(cls, v: str) -> str:
+        if not v.strip():
+            raise ValueError("记忆内容不能为空")
+        return " ".join(v.split()).strip()
+
+
+class MemoryUpdate(BaseModel):
+    kind: _MEMORY_KIND | None = None
+    content: str | None = Field(default=None, min_length=1, max_length=300)
+
+
+class MemoryOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: uuid.UUID
+    kind: _MEMORY_KIND
+    content: str
+    created_at: datetime.datetime
+    updated_at: datetime.datetime
+
+
+class MemoryExtractRequest(BaseModel):
+    conversation_id: uuid.UUID
+    last_n: int = Field(default=6, ge=1, le=30)
+
+
+class MemoryExtractOut(BaseModel):
+    count: int
+    items: list[MemoryOut] = Field(default_factory=list)
+
+
 # ---------------- Tasks（定时任务） ----------------
 
 

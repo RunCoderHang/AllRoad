@@ -434,6 +434,9 @@ export default function AgentsView({ onToast, onStartChat }: Props) {
               </div>
               <div className="field">
                 <label>关联技能</label>
+                <span className="hint" style={{ marginBottom: 6 }}>
+                  启用中的技能会附加提示词与示例；技能声明的工具白名单会收窄上方已勾选的工具（技能不能授予未勾选的工具），知识库连接器并入检索范围，技能默认模型仅在未指定模型时兜底。
+                </span>
                 {skills.length === 0 ? (
                   <span className="hint">还没有技能，可在「技能」页面创建。</span>
                 ) : (

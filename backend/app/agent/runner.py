@@ -26,7 +26,12 @@ from ..kb_service import build_kb_context
 from ..memory_service import build_memory_block, retrieve_memories_for_query, schedule_extraction
 from ..models import Conversation, McpServer, Message, Model, ModelAttempt, ToolRun, UsageRecord, User
 from ..redis_client import get_redis
-from .context import DEFAULT_SYSTEM_PROMPT, build_agent_system_prompt, build_context
+from .context import (
+    DEFAULT_SYSTEM_PROMPT,
+    build_agent_system_prompt,
+    build_context,
+    build_skill_system_prompt,
+)
 from .mcp_client import get_server_tools, mcp_tool_full_name, server_to_config, slugify_server_name
 from .model_router import resolve_model_chain
 from .providers import ChatProvider, ProviderError
@@ -408,6 +413,8 @@ async def _persist_node(state: AgentState, config: RunnableConfig) -> dict[str, 
         metadata["kb"] = cfg["kb_meta"]
     if cfg.get("memory_used"):
         metadata["memory_count"] = int(cfg["memory_used"])
+    if cfg.get("skills_meta"):
+        metadata["skills"] = list(cfg["skills_meta"])
     tool_records = list(state.get("tool_records") or [])
     if tool_records:
         metadata["tools"] = [{"name": r["tool_name"], "status": r["status"]} for r in tool_records]
@@ -533,6 +540,96 @@ async def _load_agent_config(
     return prompt, params, default_model_id
 
 
+async def _load_agent_skills(
+    db: Any, user_id: uuid.UUID, agent_id: uuid.UUID | None
+) -> list[dict[str, Any]]:
+    """读取智能体绑定的已启用技能（按技能创建时间升序）；未绑定返回空列表。"""
+    if agent_id is None:
+        return []
+    rows = (
+        await db.execute(
+            text(
+                "SELECT s.id, s.name, s.description, s.system_prompt, s.examples, "
+                "s.tool_allowlist, s.kb_connector_ids, s.model_id "
+                "FROM agent_skills ask JOIN skills s ON s.id = ask.skill_id "
+                "WHERE ask.agent_id = :aid AND s.owner_user_id = :uid AND s.enabled = true "
+                "ORDER BY s.created_at ASC, s.id ASC"
+            ),
+            {"aid": agent_id, "uid": user_id},
+        )
+    ).all()
+    skills: list[dict[str, Any]] = []
+    for row in rows:
+        model_id = row.model_id if isinstance(row.model_id, uuid.UUID) else None
+        skills.append(
+            {
+                "id": row.id,
+                "name": row.name,
+                "description": row.description,
+                "system_prompt": row.system_prompt,
+                "examples": row.examples or [],
+                "tool_allowlist": [str(t) for t in (row.tool_allowlist or [])],
+                "kb_connector_ids": list(row.kb_connector_ids or []),
+                "model_id": model_id,
+            }
+        )
+    return skills
+
+
+def _effective_tool_names(agent_tools: list[str], skills: list[dict[str, Any]]) -> list[str]:
+    """按绑定技能收窄可用工具（技能不授予智能体未勾选的工具）。
+
+    - 所有技能都未声明 tool_allowlist（为空）时，保持智能体工具不变；
+    - 只要有一个技能声明了白名单，则取「各技能白名单并集」与智能体工具的交集（保持原顺序）。
+    """
+    base = [str(t) for t in agent_tools]
+    restricted: set[str] = set()
+    has_restriction = False
+    for skill in skills or []:
+        allow = [str(t) for t in (skill.get("tool_allowlist") or [])]
+        if allow:
+            has_restriction = True
+            restricted.update(allow)
+    if not has_restriction:
+        return base
+    return [t for t in base if t in restricted]
+
+
+def _merge_kb_connector_ids(
+    agent_kb_ids: list[uuid.UUID], skills: list[dict[str, Any]]
+) -> list[uuid.UUID]:
+    """智能体知识库连接器 + 各技能声明的连接器，去重并保持顺序。"""
+    merged: list[uuid.UUID] = list(agent_kb_ids or [])
+    seen = {str(cid) for cid in merged}
+    for skill in skills or []:
+        for cid in skill.get("kb_connector_ids") or []:
+            key = str(cid)
+            if key not in seen:
+                seen.add(key)
+                merged.append(cid)
+    return merged
+
+
+def _skill_default_model_id(skills: list[dict[str, Any]]) -> uuid.UUID | None:
+    """第一个声明了默认模型的技能；都没有返回 None。"""
+    for skill in skills or []:
+        model_id = skill.get("model_id")
+        if isinstance(model_id, uuid.UUID):
+            return model_id
+    return None
+
+
+def _skill_meta(skills: list[dict[str, Any]]) -> list[dict[str, str]]:
+    """写入助手消息 metadata.skills 的精简信息。"""
+    meta: list[dict[str, str]] = []
+    for skill in skills or []:
+        sid = skill.get("id")
+        if sid is None:
+            continue
+        meta.append({"id": str(sid), "name": str(skill.get("name") or "")})
+    return meta
+
+
 def _resolve_temperature(
     agent_params: dict[str, Any], binding_params: dict[str, Any], default: float
 ) -> float:
@@ -575,10 +672,13 @@ def compute_cost(
 
 
 async def _resolve_override_model_id(
-    conv: Conversation, rows: list[Message], agent_default_model_id: uuid.UUID | None = None
+    conv: Conversation,
+    rows: list[Message],
+    agent_default_model_id: uuid.UUID | None = None,
+    skill_default_model_id: uuid.UUID | None = None,
 ) -> uuid.UUID | None:
-    """本次回合的模型覆盖：最后一条用户消息 metadata.model_id > 会话 model_id > 智能体默认模型。"""
-    override: uuid.UUID | None = conv.model_id or agent_default_model_id
+    """本次回合的模型覆盖：最后一条用户消息 metadata.model_id > 会话 model_id > 智能体默认模型 > 技能默认模型。"""
+    override: uuid.UUID | None = conv.model_id or agent_default_model_id or skill_default_model_id
     for m in reversed(rows):
         if m.role == "user":
             raw = (m.msg_metadata or {}).get("model_id")
@@ -651,6 +751,7 @@ async def _run_turn(
         kb_meta: dict[str, Any] = {}
         kb_ids: list[uuid.UUID] = []
         allowed_tool_names: list[str] = []
+        skills: list[dict[str, Any]] = []
         if conv.agent_id is not None:
             agent_row = (
                 await db.execute(
@@ -664,10 +765,17 @@ async def _run_turn(
             if agent_row is not None:
                 kb_ids = list(agent_row[0] or [])
                 allowed_tool_names = [str(t) for t in (agent_row[1] or [])]
-            if kb_ids and last_user_text.strip():
-                kb_block, kb_meta = await build_kb_context(
-                    db, user_id=user_id, connector_ids=kb_ids, query=last_user_text
-                )
+            skills = await _load_agent_skills(db, user_id, conv.agent_id)
+        # 技能运行时：提示词补充 + 工具白名单收窄 + 知识库连接器合并 + 默认模型兜底
+        skill_block = build_skill_system_prompt(skills)
+        skill_default_model_id = _skill_default_model_id(skills)
+        skill_meta = _skill_meta(skills)
+        kb_ids = _merge_kb_connector_ids(kb_ids, skills)
+        allowed_tool_names = _effective_tool_names(allowed_tool_names, skills)
+        if kb_ids and last_user_text.strip():
+            kb_block, kb_meta = await build_kb_context(
+                db, user_id=user_id, connector_ids=kb_ids, query=last_user_text
+            )
         mem_block = ""
         memory_used = 0
         if last_user_text.strip():
@@ -678,8 +786,9 @@ async def _run_turn(
                     memory_used = len(memories)
             except Exception:  # noqa: BLE001
                 logger.exception("retrieve memories failed: conversation=%s", conversation_id)
+        skill_prefix = f"\n\n{skill_block}" if skill_block else ""
         messages = build_context(
-            system_prompt + kb_block + mem_block,
+            system_prompt + skill_prefix + kb_block + mem_block,
             [(m.role, m.content) for m in rows],
             max_messages=settings.llm_context_messages,
         )
@@ -723,7 +832,9 @@ async def _run_turn(
                 {"provider": provider, "model": model or settings.llm_model or "fake", "model_id": None}
             ]
         else:
-            override_id = await _resolve_override_model_id(conv, rows, agent_default_model_id)
+            override_id = await _resolve_override_model_id(
+                conv, rows, agent_default_model_id, skill_default_model_id
+            )
             try:
                 chain = await resolve_model_chain(
                     db, user_id, override_model_id=override_id, settings=settings
@@ -802,6 +913,7 @@ async def _run_turn(
                         "kb_connector_ids": kb_ids,
                         "mcp_tools": mcp_tools_map,
                         "memory_used": memory_used,
+                        "skills_meta": skill_meta,
                         "publish": publish_persisted,
                     }
                 },

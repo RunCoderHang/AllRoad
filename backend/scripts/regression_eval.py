@@ -129,21 +129,73 @@ def _ws_base_url(http_base: str) -> str:
     return f"{scheme}://{netloc}"
 
 
+def _setup_skill_case(
+    base: str, token: str, spec: dict[str, Any]
+) -> tuple[str | None, str | None, str | None]:
+    """为带 skill 的评测用例临时创建技能与绑定智能体，返回 (skill_id, agent_id, error)。"""
+    skill_name = f"{spec.get('name') or 'eval-skill'}-{uuid.uuid4().hex[:6]}"
+    code, skill = api_request(
+        base,
+        "POST",
+        "/v1/skills",
+        {
+            "name": skill_name,
+            "description": spec.get("description"),
+            "system_prompt": spec.get("system_prompt") or "",
+            "tool_allowlist": spec.get("tool_allowlist") or [],
+        },
+        token,
+    )
+    if code != 201 or not isinstance(skill, dict):
+        return None, None, f"创建评测技能失败 {code}: {str(skill)[:120]}"
+    skill_id = skill["id"]
+    code, agent = api_request(
+        base,
+        "POST",
+        "/v1/agents",
+        {
+            "name": f"eval-agent-{uuid.uuid4().hex[:6]}",
+            "system_prompt": spec.get("agent_prompt") or "你是一个乐于助人的助手。",
+            "skill_ids": [skill_id],
+        },
+        token,
+    )
+    if code != 201 or not isinstance(agent, dict):
+        api_request(base, "DELETE", f"/v1/skills/{skill_id}", None, token)
+        return None, None, f"创建评测智能体失败 {code}: {str(agent)[:120]}"
+    return skill_id, agent["id"], None
+
+
 def _run_attempt(
     base: str, token: str, case: dict[str, Any], timeout: float
 ) -> tuple[str, str | None, float]:
-    """执行一次生成尝试，返回 (reply, error_text, latency_s)。reply 为空表示未成功。"""
+    """执行一次生成尝试，返回 (reply, error_text, latency_s)。reply 为空表示未成功。
+
+    用例可带 ``skill`` 字段（name/system_prompt/tool_allowlist/agent_prompt）：
+    运行前临时创建技能并绑定到评测智能体，结束后清理技能、智能体与会话。
+    """
     t0 = time.time()
     conv_title = f"eval-{case['id']}-{uuid.uuid4().hex[:6]}"
-    code, conv = api_request(base, "POST", "/v1/conversations", {"title": conv_title}, token)
-    if code != 201 or not isinstance(conv, dict):
-        return "", f"创建会话失败 {code}: {str(conv)[:120]}", round(time.time() - t0, 2)
-    cid = conv["id"]
-    ws_url = (
-        f"{_ws_base_url(base)}/v1/stream?token={quote(token, safe='')}"
-        f"&cursor={10**12}"  # 跳过历史回放，只收实时广播
-    )
+    skill_id: str | None = None
+    agent_id: str | None = None
+    cid: str | None = None
     try:
+        skill_spec = case.get("skill")
+        if isinstance(skill_spec, dict):
+            skill_id, agent_id, setup_err = _setup_skill_case(base, token, skill_spec)
+            if setup_err:
+                return "", setup_err, round(time.time() - t0, 2)
+        conv_body: dict[str, Any] = {"title": conv_title}
+        if agent_id:
+            conv_body["agent_id"] = agent_id
+        code, conv = api_request(base, "POST", "/v1/conversations", conv_body, token)
+        if code != 201 or not isinstance(conv, dict):
+            return "", f"创建会话失败 {code}: {str(conv)[:120]}", round(time.time() - t0, 2)
+        cid = conv["id"]
+        ws_url = (
+            f"{_ws_base_url(base)}/v1/stream?token={quote(token, safe='')}"
+            f"&cursor={10**12}"  # 跳过历史回放，只收实时广播
+        )
         with ws_connect(ws_url, open_timeout=10, close_timeout=5) as ws:
             code, _ = api_request(
                 base, "POST", f"/v1/conversations/{cid}/messages", {"content": case["prompt"]}, token
@@ -178,7 +230,12 @@ def _run_attempt(
     except Exception as exc:  # noqa: BLE001
         return "", f"评测异常: {type(exc).__name__}: {exc}", round(time.time() - t0, 2)
     finally:
-        api_request(base, "DELETE", f"/v1/conversations/{cid}", None, token)
+        if cid:
+            api_request(base, "DELETE", f"/v1/conversations/{cid}", None, token)
+        if agent_id:
+            api_request(base, "DELETE", f"/v1/agents/{agent_id}", None, token)
+        if skill_id:
+            api_request(base, "DELETE", f"/v1/skills/{skill_id}", None, token)
 
 
 def run_one(

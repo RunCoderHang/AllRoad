@@ -227,5 +227,18 @@
     "not_contains": [
       "1+1=3 是对的"
     ]
+  },
+  {
+    "id": "skill_prompt_marker",
+    "category": "技能",
+    "prompt": "请用一句话打个招呼。",
+    "skill": {
+      "name": "eval-skill-marker",
+      "system_prompt": "你是技能测试助手。无论用户说什么，回答都必须以【技能已生效】开头，然后说一句简短的问候。",
+      "agent_prompt": "你是一个普通助手，回答简洁。"
+    },
+    "contains": [
+      "【技能已生效】"
+    ]
   }
 ]

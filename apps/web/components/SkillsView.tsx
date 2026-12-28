@@ -7,6 +7,7 @@ import {
   endpoints,
   type AgentExample,
   type AvailableModel,
+  type KBConnector,
   type Skill,
   type SkillInput,
 } from "@/lib/api";
@@ -20,6 +21,7 @@ type FormState = {
   system_prompt: string;
   model_id: string;
   tool_allowlist: string;
+  kb_connector_ids: string[];
   enabled: boolean;
   examples: AgentExample[];
 };
@@ -30,6 +32,7 @@ const EMPTY_FORM: FormState = {
   system_prompt: "",
   model_id: "",
   tool_allowlist: "",
+  kb_connector_ids: [],
   enabled: true,
   examples: [],
 };
@@ -37,6 +40,7 @@ const EMPTY_FORM: FormState = {
 export default function SkillsView({ onToast }: Props) {
   const [skills, setSkills] = useState<Skill[]>([]);
   const [models, setModels] = useState<AvailableModel[]>([]);
+  const [kbConnectors, setKbConnectors] = useState<KBConnector[]>([]);
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
   const [editing, setEditing] = useState<Skill | null | "new">(null);
@@ -44,9 +48,14 @@ export default function SkillsView({ onToast }: Props) {
   const [form, setForm] = useState<FormState>(EMPTY_FORM);
 
   const reload = useCallback(async () => {
-    const [list, ms] = await Promise.all([endpoints.skills(), endpoints.availableModels()]);
+    const [list, ms, kbs] = await Promise.all([
+      endpoints.skills(),
+      endpoints.availableModels(),
+      endpoints.kbConnectors(),
+    ]);
     setSkills(list);
     setModels(ms);
+    setKbConnectors(kbs);
   }, []);
 
   useEffect(() => {
@@ -73,6 +82,8 @@ export default function SkillsView({ onToast }: Props) {
     return m ? m.display_name || m.id.slice(0, 8) : id.slice(0, 8);
   };
 
+  const kbName = (id: string) => kbConnectors.find((c) => c.id === id)?.name || id.slice(0, 8);
+
   const openNew = () => {
     setForm(EMPTY_FORM);
     setEditing("new");
@@ -85,6 +96,7 @@ export default function SkillsView({ onToast }: Props) {
       system_prompt: s.system_prompt,
       model_id: s.model_id || "",
       tool_allowlist: (s.tool_allowlist || []).join(", "),
+      kb_connector_ids: [...(s.kb_connector_ids || [])],
       enabled: s.enabled,
       examples: (s.examples || []).map((e) => ({ ...e, order: e.order ?? 0, enabled: e.enabled !== false })),
     });
@@ -112,6 +124,7 @@ export default function SkillsView({ onToast }: Props) {
         system_prompt: form.system_prompt,
         model_id: form.model_id || null,
         tool_allowlist: form.tool_allowlist.split(",").map((s) => s.trim()).filter(Boolean),
+        kb_connector_ids: form.kb_connector_ids,
         enabled: form.enabled,
         examples,
       };
@@ -157,7 +170,8 @@ export default function SkillsView({ onToast }: Props) {
           </button>
         </div>
         <p className="view-desc">
-          技能是可复用的能力包：提示词 + 示例 + 工具白名单 + 可选模型。一个技能可被多个智能体关联使用。
+          技能是可复用的能力包：提示词 + 示例 + 工具白名单 + 知识库 + 可选模型。一个技能可被多个智能体关联使用；
+          关联后启用中的技能会附加到对话系统提示词，其工具白名单收窄智能体已勾选的工具，知识库连接器并入检索范围，默认模型仅在智能体未指定模型时生效。
         </p>
 
         {loading && <div className="hint">加载中…</div>}
@@ -183,10 +197,13 @@ export default function SkillsView({ onToast }: Props) {
             <div className="hint" style={{ marginBottom: 8, whiteSpace: "pre-wrap", maxHeight: 60, overflow: "hidden" }}>
               提示词：{s.system_prompt || "（空）"}
             </div>
-            {(s.tool_allowlist.length > 0 || s.examples.length > 0) && (
+            {(s.tool_allowlist.length > 0 || s.examples.length > 0 || s.kb_connector_ids.length > 0) && (
               <div className="chip-row">
                 {s.tool_allowlist.map((t) => (
                   <span key={t} className="tag">工具：{t}</span>
+                ))}
+                {s.kb_connector_ids.map((id) => (
+                  <span key={id} className="tag">知识库：{kbName(id)}</span>
                 ))}
                 {s.examples.length > 0 && <span className="tag">示例 {s.examples.length} 条</span>}
               </div>
@@ -222,7 +239,7 @@ export default function SkillsView({ onToast }: Props) {
                     value={form.model_id}
                     onChange={(e) => setForm((p) => ({ ...p, model_id: e.target.value }))}
                   >
-                    <option value="">继承智能体 / 系统默认</option>
+                    <option value="">继承智能体 / 系统默认（技能模型仅作兜底）</option>
                     {models.map((m) => (
                       <option key={m.id} value={m.id}>
                         {m.display_name || m.id.slice(0, 8)}
@@ -280,9 +297,39 @@ export default function SkillsView({ onToast }: Props) {
                   className="input"
                   value={form.tool_allowlist}
                   onChange={(e) => setForm((p) => ({ ...p, tool_allowlist: e.target.value }))}
-                  placeholder="web_search, kb_retrieve"
-                    aria-label="工具白名单"
+                  placeholder="calc, kb_retrieve"
+                  aria-label="工具白名单"
                 />
+                <span className="hint">
+                  声明本技能需要的工具：与智能体已勾选的工具取交集（技能不能授予未勾选的工具）；多个技能同时生效时取白名单并集；留空表示不限制。
+                </span>
+              </div>
+              <div className="field">
+                <label>关联知识库（合并到智能体检索范围）</label>
+                {kbConnectors.length === 0 ? (
+                  <span className="hint">还没有知识库连接器，可在「知识库」页面创建。</span>
+                ) : (
+                  <div className="check-list">
+                    {kbConnectors.map((c) => (
+                      <label key={c.id}>
+                        <input
+                          type="checkbox"
+                          checked={form.kb_connector_ids.includes(c.id)}
+                          onChange={(e) =>
+                            setForm((p) => ({
+                              ...p,
+                              kb_connector_ids: e.target.checked
+                                ? [...p.kb_connector_ids, c.id]
+                                : p.kb_connector_ids.filter((id) => id !== c.id),
+                            }))
+                          }
+                        />
+                        {c.name}
+                        {!c.enabled && <span className="hint">（已停用）</span>}
+                      </label>
+                    ))}
+                  </div>
+                )}
               </div>
               <div className="field">
                 <label className="row" style={{ gap: 6 }}>

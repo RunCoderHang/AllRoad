@@ -160,6 +160,9 @@ export default function ChatView({
           const toolsUsed = Array.isArray(m.metadata?.tools)
             ? (m.metadata.tools as { name: string; status: string }[])
             : [];
+          const skillsUsed = Array.isArray(m.metadata?.skills)
+            ? (m.metadata.skills as { id: string; name: string }[])
+            : [];
           return (
             <div key={m.id} className={`msg-row ${isUser ? "user" : "assistant"}`}>
               <div className="msg-avatar">{isUser ? "我" : "🤖"}</div>
@@ -186,6 +189,15 @@ export default function ChatView({
                       title={`工具调用：${toolsUsed.map((t) => `${t.name}（${t.status === "ok" ? "成功" : "失败"}）`).join("、")}`}
                     >
                       🔧 {toolsUsed.map((t) => t.name).join("、")}
+                    </span>
+                  )}
+                  {skillsUsed.length > 0 && (
+                    <span
+                      className="tag accent"
+                      style={{ fontSize: 10 }}
+                      title={`本次回答应用技能：${skillsUsed.map((s) => s.name).join("、")}`}
+                    >
+                      🧩 {skillsUsed.map((s) => s.name).join("、")}
                     </span>
                   )}
                   {kbMeta && typeof kbMeta.chunks === "number" && kbMeta.chunks > 0 && (
